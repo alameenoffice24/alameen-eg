@@ -836,8 +836,8 @@ document.addEventListener('DOMContentLoaded', function () {
   // So we do not trust submission — we verify the CONTENT. If the reply to 00
   // is the main menu we proceed immediately; otherwise we poll the conversation
   // for a newer bot message that is the main menu, bounded and cancellable.
-  var MENU_ACK_TIMEOUT_MS = 12000;
-  var MENU_ACK_POLL_MS = 1200;
+  var MENU_ACK_TIMEOUT_MS = 14000;
+  var MENU_ACK_POLL_MS = 1000;
 
   // Signature of the real menu. Uses the server's own header text, plus the
   // control rows, so it tracks Service Builder changes instead of hardcoding
@@ -849,10 +849,44 @@ document.addEventListener('DOMContentLoaded', function () {
     return t.indexOf('99-') !== -1 && t.indexOf('#-') !== -1;
   }
 
-  // Resolves true once the brain has demonstrably returned to the main menu.
-  function confirmMainMenu(resetResponse, token) {
-    if (resetResponse && looksLikeMainMenu(resetResponse.reply)) return Promise.resolve(true);
+  // Snapshot of the conversation taken BEFORE 00 is sent. Acknowledgement is
+  // only accepted for a bot message that is provably absent from this snapshot,
+  // so an old main menu already sitting in history can never satisfy it.
+  function captureBaseline() {
+    var vid = getStoredVisitorId();
+    if (!vid) return Promise.resolve({ ids: {}, count: 0, lastAt: 0 });
+    return fetch(chatApiBase.replace(/\/$/, '') + '/api/public/website-chat/conversation?visitor_id=' + encodeURIComponent(vid), {
+      method: 'GET', headers: { 'Accept': 'application/json' }
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      var msgs = (data && Array.isArray(data.messages)) ? data.messages : [];
+      var ids = {}, lastAt = 0;
+      msgs.forEach(function (m) {
+        if (m && m.id) ids[String(m.id)] = true;
+        var t = Date.parse(m && m.created_at) || 0;
+        if (t > lastAt) lastAt = t;
+      });
+      return { ids: ids, count: msgs.length, lastAt: lastAt, startedAt: Date.now() };
+    }).catch(function () { return { ids: {}, count: 0, lastAt: 0, startedAt: Date.now() }; });
+  }
 
+  function isBotMessage(m) {
+    if (!m) return false;
+    if (m.direction === 'outbound') return true;
+    return Boolean(m.sender_type) && m.sender_type !== 'customer';
+  }
+
+  // Strictly newer than the baseline: an id we had not seen, or a timestamp
+  // after the last one we had. Text matching alone is never sufficient.
+  function isNewerThanBaseline(m, base) {
+    if (!m) return false;
+    if (m.id && base.ids[String(m.id)]) return false;      // already existed
+    if (m.id && !base.ids[String(m.id)]) return true;      // genuinely new id
+    var t = Date.parse(m.created_at) || 0;
+    return t > base.lastAt;
+  }
+
+  // Polls until a NEW bot message that is the main menu appears.
+  function confirmMainMenu(base, token) {
     var deadline = Date.now() + MENU_ACK_TIMEOUT_MS;
     var vid = getStoredVisitorId();
     if (!vid) return Promise.resolve(false);
@@ -867,8 +901,9 @@ document.addEventListener('DOMContentLoaded', function () {
           var msgs = (data && Array.isArray(data.messages)) ? data.messages : [];
           for (var i = msgs.length - 1; i >= 0; i--) {
             var m = msgs[i];
-            var isBot = (m.direction === 'outbound') || (m.sender_type && m.sender_type !== 'customer');
-            if (isBot && looksLikeMainMenu(m.text)) return resolve(true);
+            if (isBotMessage(m) && isNewerThanBaseline(m, base) && looksLikeMainMenu(m.text)) {
+              return resolve(true);
+            }
           }
           setTimeout(poll, MENU_ACK_POLL_MS);
         }).catch(function () { setTimeout(poll, MENU_ACK_POLL_MS); });
@@ -958,14 +993,24 @@ document.addEventListener('DOMContentLoaded', function () {
       if (activeSwitch) activeSwitch.cancelled = true;
       var token = activeSwitch = { cancelled: false };
 
-      return sendChatMessage(RESET_TOKEN, { keepFocus: true })
-        .then(function (resetResponse) { return confirmMainMenu(resetResponse, token); })
+      // Baseline BEFORE the reset, so an existing menu cannot be mistaken for
+      // acknowledgement of this reset.
+      return captureBaseline()
+        .then(function (base) {
+          return sendChatMessage(RESET_TOKEN, { keepFocus: true })
+            .then(function () { return confirmMainMenu(base, token); });
+        })
         .then(function (confirmed) {
           if (token.cancelled) return;
           if (!confirmed) {
             // Never fire the number into an unknown state.
-            addChatMessage('تعذّر الرجوع للقائمة الرئيسية الآن. اكتب 00 ثم اختر الخدمة، أو حاول مرة أخرى.', 'status', 'local:resetfail:' + Date.now());
+            var failMsg = 'تعذّر الرجوع للقائمة الرئيسية الآن. اكتب 00 ثم اختر الخدمة، أو حاول مرة أخرى.';
+            addChatMessage(failMsg, 'status', 'local:resetfail:' + Date.now());
             scrollChatToBottom();
+            // The conversation re-renders from the server every 8s, which drops
+            // local-only bubbles — so surface the failure in the toast too,
+            // otherwise the user can be left with no feedback at all.
+            showToast(failMsg);
             return;
           }
           return sendChatMessage(value, { keepFocus: true });
