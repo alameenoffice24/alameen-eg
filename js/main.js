@@ -408,10 +408,75 @@ document.addEventListener('DOMContentLoaded', function () {
     var msg = document.createElement('div');
     msg.className = 'chat-message ' + (type || 'bot');
     if (extraClass) msg.className += ' ' + extraClass;
-    msg.textContent = text;
+    renderBidiSafeText(msg, text);
     if (normalizedKey) msg.setAttribute('data-message-id', normalizedKey);
     chatMessages.appendChild(msg);
     return msg;
+  }
+
+
+  // ── Bidi-safe rendering for bot text ──────────────────────────────────────
+  // The bot sends plain text like "1- الإمارات العربية المتحدة (AE)". Dropping
+  // that into a single RTL text node lets the Unicode bidi algorithm reorder
+  // the leading number and the Latin ISO code to the wrong side, rendering as
+  // "الإمارات العربية المتحدة AE -1". Each line is therefore split into
+  // isolated runs: the leading token (1-, 10-, 99-, #-) and any Latin/■
+  // parenthesised code get their own <bdi>, which is an isolation boundary the
+  // bidi algorithm will not reorder across.
+  //
+  // Generic on purpose — it keys off the "<token>- " shape and Latin runs, so
+  // it works for any menu, any country list, any length. No hardcoded values.
+  var LEADING_TOKEN_RE = /^\s*(\d{1,3}|#)\s*-\s*/;
+  var LATIN_PAREN_RE = /\(([A-Za-z0-9][A-Za-z0-9 .\/-]*)\)/g;
+
+  function appendIsolated(parent, value, dir) {
+    var b = document.createElement('bdi');
+    if (dir) b.setAttribute('dir', dir);
+    b.textContent = value;
+    parent.appendChild(b);
+    return b;
+  }
+
+  // Splits the remainder on parenthesised Latin codes so each stays LTR.
+  function appendBodyWithCodes(line, text) {
+    var last = 0, m;
+    LATIN_PAREN_RE.lastIndex = 0;
+    while ((m = LATIN_PAREN_RE.exec(text)) !== null) {
+      if (m.index > last) line.appendChild(document.createTextNode(text.slice(last, m.index)));
+      var wrap = document.createElement('span');
+      wrap.className = 'chat-code';
+      wrap.appendChild(document.createTextNode('('));
+      appendIsolated(wrap, m[1], 'ltr');
+      wrap.appendChild(document.createTextNode(')'));
+      line.appendChild(wrap);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) line.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  function renderBidiSafeText(container, text) {
+    var lines = String(text == null ? '' : text).split('\n');
+    lines.forEach(function (raw) {
+      var line = document.createElement('div');
+      line.className = 'chat-line';
+      if (!raw.trim()) {
+        line.className += ' chat-line-blank';
+        container.appendChild(line);
+        return;
+      }
+      var m = raw.match(LEADING_TOKEN_RE);
+      if (m) {
+        line.className += ' chat-line-item';
+        // Token kept as one isolated unit so "10" can never split or flip.
+        var tok = appendIsolated(line, m[1] + '-', 'ltr');
+        tok.className = 'chat-token';
+        line.appendChild(document.createTextNode(' '));
+        appendBodyWithCodes(line, raw.slice(m[0].length));
+      } else {
+        appendBodyWithCodes(line, raw);
+      }
+      container.appendChild(line);
+    });
   }
 
   function renderConversationMessages(messages, options) {
@@ -520,6 +585,17 @@ document.addEventListener('DOMContentLoaded', function () {
     try { return localStorage.getItem(expandedKey) === '1'; } catch (_) { return false; }
   }
 
+  // Focus without letting the browser scroll the element into view — opening
+  // the chat must never move the page behind it (Task 3).
+  function focusNoScroll(el) {
+    if (!el) return;
+    try { el.focus({ preventScroll: true }); }
+    catch (_) {
+      var x = window.scrollX, y = window.scrollY;
+      el.focus(); window.scrollTo(x, y);
+    }
+  }
+
   function openChat() {
     if (!siteChat || !chatPanel || !chatLauncher) return;
     chatInteracted = true;
@@ -533,7 +609,7 @@ document.addEventListener('DOMContentLoaded', function () {
     chatLauncher.setAttribute('aria-expanded', 'true');
     loadWelcomeMenu();
     loadConversationHistory({ silent: historyLoaded, forceScroll: true }).finally(startChatPolling);
-    setTimeout(function () { if (chatInput) chatInput.focus(); }, 60);
+    setTimeout(function () { if (chatInput) focusNoScroll(chatInput); }, 60);
   }
 
   function closeChat() {
@@ -541,7 +617,7 @@ document.addEventListener('DOMContentLoaded', function () {
     siteChat.classList.remove('open');
     chatPanel.setAttribute('aria-hidden', 'true');
     chatLauncher.setAttribute('aria-expanded', 'false');
-    chatLauncher.focus();
+    focusNoScroll(chatLauncher);
   }
 
   function autosizeChatInput() {
@@ -555,7 +631,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (chatClose) chatClose.addEventListener('click', closeChat);
   if (chatExpand) chatExpand.addEventListener('click', function () {
     setChatExpanded(!siteChat.classList.contains('expanded'), true);
-    chatExpand.focus();
+    focusNoScroll(chatExpand);
   });
   if (chatInput) {
     chatInput.addEventListener('input', autosizeChatInput);
@@ -636,7 +712,7 @@ document.addEventListener('DOMContentLoaded', function () {
       throw err;
     }).finally(function () {
       if (btn) btn.disabled = false;
-      if (chatInput && !opts.keepFocus) chatInput.focus();
+      if (chatInput && !opts.keepFocus) focusNoScroll(chatInput);
     });
   }
 
@@ -748,6 +824,61 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
+  // ── Reset acknowledgement (Task 2) ────────────────────────────────────────
+  // POST /website-chat/message blocks server-side in waitForReply() for up to
+  // WEBSITE_CHAT_REPLY_WAIT_MS (currently 9000ms) and returns the bot's real
+  // reply — so a resolved promise USUALLY means the brain processed the turn.
+  // But on timeout the controller substitutes a generic fallback reply, and the
+  // caller cannot tell the difference. That is the actual race behind the
+  // reported bug: 00 "succeeded", the brain was still mid-flow, and the service
+  // number landed as an answer to the previous question.
+  //
+  // So we do not trust submission — we verify the CONTENT. If the reply to 00
+  // is the main menu we proceed immediately; otherwise we poll the conversation
+  // for a newer bot message that is the main menu, bounded and cancellable.
+  var MENU_ACK_TIMEOUT_MS = 12000;
+  var MENU_ACK_POLL_MS = 1200;
+
+  // Signature of the real menu. Uses the server's own header text, plus the
+  // control rows, so it tracks Service Builder changes instead of hardcoding
+  // service labels.
+  function looksLikeMainMenu(text) {
+    var t = String(text == null ? '' : text);
+    if (!t) return false;
+    if (t.indexOf('اختار رقم الخدمة') !== -1) return true;
+    return t.indexOf('99-') !== -1 && t.indexOf('#-') !== -1;
+  }
+
+  // Resolves true once the brain has demonstrably returned to the main menu.
+  function confirmMainMenu(resetResponse, token) {
+    if (resetResponse && looksLikeMainMenu(resetResponse.reply)) return Promise.resolve(true);
+
+    var deadline = Date.now() + MENU_ACK_TIMEOUT_MS;
+    var vid = getStoredVisitorId();
+    if (!vid) return Promise.resolve(false);
+
+    return new Promise(function (resolve) {
+      (function poll() {
+        if (token.cancelled) return resolve(false);
+        if (Date.now() > deadline) return resolve(false);
+        fetch(chatApiBase.replace(/\/$/, '') + '/api/public/website-chat/conversation?visitor_id=' + encodeURIComponent(vid), {
+          method: 'GET', headers: { 'Accept': 'application/json' }
+        }).then(function (r) { return r.json(); }).then(function (data) {
+          var msgs = (data && Array.isArray(data.messages)) ? data.messages : [];
+          for (var i = msgs.length - 1; i >= 0; i--) {
+            var m = msgs[i];
+            var isBot = (m.direction === 'outbound') || (m.sender_type && m.sender_type !== 'customer');
+            if (isBot && looksLikeMainMenu(m.text)) return resolve(true);
+          }
+          setTimeout(poll, MENU_ACK_POLL_MS);
+        }).catch(function () { setTimeout(poll, MENU_ACK_POLL_MS); });
+      })();
+    });
+  }
+
+  // One switch transaction at a time; a new one cancels any stale polling.
+  var activeSwitch = null;
+
   var quickLinkBusy = false;
 
   // The in-flight flag alone is not enough. A reset+select is two chained
@@ -765,6 +896,18 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!el) return;
 
     e.preventDefault();
+
+    // preventDefault stops the hash navigation, but a clicked <a> still takes
+    // focus and the browser may scroll it into view. Opening the chat must not
+    // move the page at all (Task 3), so pin the scroll position across the
+    // frames in which focus/layout settle.
+    var pinX = window.scrollX, pinY = window.scrollY;
+    var pinUntil = Date.now() + 400;
+    (function pin() {
+      if (window.scrollX !== pinX || window.scrollY !== pinY) window.scrollTo(pinX, pinY);
+      if (Date.now() < pinUntil) window.requestAnimationFrame(pin);
+    })();
+
     if (quickLinkBusy) return;          // debounce: one send in flight at a time
     quickLinkBusy = true;
     el.classList.add('is-sending');
@@ -798,23 +941,35 @@ document.addEventListener('DOMContentLoaded', function () {
       var value = out[0];
       var returning = out[1];
 
+      // Fresh visitor asking for the main menu: the greeting already IS the
+      // live server menu, so sending 00 would only duplicate it.
+      if (isResetToken(value) && !returning) return;
+
       // Send exactly one message when:
       //   - the visitor is fresh (a new conversation never gets 00), or
       //   - the trigger already IS the reset command (never send 00 twice), or
-      //   - the trigger is the staff handoff (must keep its context — see
-      //     isHandoffToken above).
+      //   - the trigger is the staff handoff (keeps its context).
       if (!returning || isResetToken(value) || isHandoffToken(value)) {
         return sendChatMessage(value, { keepFocus: true });
       }
 
-      // Returning visitor / previously selected a service: reset first, then
-      // start the newly selected one. STRICTLY sequential — the second send is
-      // chained off the first's resolution, so the brain can never receive the
-      // pair out of order. sendChatMessage rejects on a failed send, so the
-      // menu number is only sent AFTER the reset was successfully initiated.
-      return sendChatMessage(RESET_TOKEN, { keepFocus: true }).then(function () {
-        return sendChatMessage(value, { keepFocus: true });
-      });
+      // Returning visitor switching service: reset, WAIT FOR THE BRAIN TO
+      // CONFIRM it is back on the main menu, only then send the number.
+      if (activeSwitch) activeSwitch.cancelled = true;
+      var token = activeSwitch = { cancelled: false };
+
+      return sendChatMessage(RESET_TOKEN, { keepFocus: true })
+        .then(function (resetResponse) { return confirmMainMenu(resetResponse, token); })
+        .then(function (confirmed) {
+          if (token.cancelled) return;
+          if (!confirmed) {
+            // Never fire the number into an unknown state.
+            addChatMessage('تعذّر الرجوع للقائمة الرئيسية الآن. اكتب 00 ثم اختر الخدمة، أو حاول مرة أخرى.', 'status', 'local:resetfail:' + Date.now());
+            scrollChatToBottom();
+            return;
+          }
+          return sendChatMessage(value, { keepFocus: true });
+        });
     }).then(release, release);
   });
 
