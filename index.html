@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="css/style.css?v=20260627-passport1">
+  <link rel="stylesheet" href="css/style.css?v=20260801-xfade2">
 
   <!-- Structured data: honest local business (no license/rating/street claims) -->
   <script type="application/ld+json">
@@ -83,7 +83,7 @@
   <a href="#services" class="skip-link">تخطّي إلى المحتوى</a>
 
   <!-- Header -->
-  <header class="header">
+  <header class="header header-glass">
     <div class="container">
       <a href="index.html" class="logo">
         <img src="images/alameen-logo-header.png" alt="مكتب الأمين" class="logo-img">
@@ -112,7 +112,28 @@
   </header>
 
   <!-- Hero -->
-  <section id="home" class="hero">
+  <section id="home" class="hero hero-motion">
+    <div class="hero-scene" aria-hidden="true">
+      <div class="hero-scene-canvas">
+        <!-- The clip already contains the globe, Kaaba, rings, landmarks,
+             airplane and the travel documents, so no overlay layers are used.
+             hero.mp4 is the supplied master, copied verbatim (no re-encode). -->
+        <!-- Two stacked layers: the clip does not loop seamlessly, so JS
+             cross-fades layer B in over layer A at the wrap point. The `loop`
+             attribute on A is the no-JS fallback (hard cut) and is removed by
+             JS when the cross-fade takes over. B gets its src from JS once A
+             has buffered, so the file is fetched once and reused from cache. -->
+        <video class="hero-video hero-video-a" autoplay muted loop playsinline
+               preload="auto"
+               poster="images/hero-motion/hero-poster.jpg?v=7">
+          <source src="images/hero-motion/hero.mp4?v=7" type="video/mp4">
+        </video>
+        <video class="hero-video hero-video-b" muted playsinline
+               preload="none" aria-hidden="true"></video>
+      </div>
+    </div>
+    <div class="hero-text-shade" aria-hidden="true"></div>
+
     <div class="container">
       <div class="hero-grid">
         <div class="hero-text">
@@ -130,21 +151,23 @@
           </div>
         </div>
 
-        <aside class="hero-card reveal d1" aria-label="أبرز خدماتنا">
-          <div class="hero-card-title"><i class="fas fa-star"></i> أبرز خدماتنا</div>
-          <div class="hero-card-list">
-            <div class="hero-card-item"><span class="ic"><i class="fas fa-plane-departure"></i></span><span>حجز ومتابعة تذاكر الطيران</span></div>
-            <div class="hero-card-item"><span class="ic"><i class="fas fa-passport"></i></span><span>خدمات الزيارة والتأشيرات</span></div>
-            <div class="hero-card-item"><span class="ic"><i class="fas fa-train"></i></span><span>حجوزات قطار الحرمين</span></div>
-            <div class="hero-card-item"><span class="ic"><i class="fas fa-headset"></i></span><span>متابعة الطلبات وخدمة العملاء</span></div>
-          </div>
-        </aside>
+        <div class="hero-visual-anchor" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <div class="hero-strip">
+      <div class="container hero-strip-inner">
+        <a href="#services" class="hero-strip-item" data-chat-menu="1" data-chat-match="حجز / تعديل طيران"><span class="ic"><i class="fas fa-plane-departure"></i></span><strong>تذاكر الطيران</strong></a>
+        <a href="#services" class="hero-strip-item" data-chat-menu="2" data-chat-match="تأشيرات"><span class="ic"><i class="fas fa-passport"></i></span><strong>الزيارة والتأشيرات</strong></a>
+        <a href="#services" class="hero-strip-item" data-chat-menu="4" data-chat-match="قطار الحرمين"><span class="ic"><i class="fas fa-train"></i></span><strong>قطار الحرمين</strong></a>
+        <a href="#contact" class="hero-strip-item" data-chat-menu="#"><span class="ic"><i class="fas fa-headset"></i></span><strong>متابعة الطلبات</strong></a>
+        <a href="#services" class="hero-strip-more">كل الخدمات <i class="fas fa-arrow-left"></i></a>
       </div>
     </div>
   </section>
 
-  <!-- Services -->
-  <section id="services" class="section">
+  <!-- Services (dark premium band) -->
+  <section id="services" class="section section-dark">
     <div class="container">
       <div class="section-head reveal">
         <span class="eyebrow">خدماتنا</span>
@@ -153,42 +176,58 @@
       </div>
 
       <div class="services-grid">
-        <article class="service-card reveal">
+        <article class="service-card service-card-lead reveal">
           <div class="service-icon"><i class="fas fa-plane-departure"></i></div>
           <h3>حجز ومتابعة تذاكر الطيران</h3>
           <p>المساعدة في حجز تذاكر الطيران ومتابعتها وتنظيم تفاصيل الرحلة حسب المتاح لدى مزوّدي الخدمة.</p>
+          <a href="#contact" class="service-link" data-chat-menu="1" data-chat-match="حجز / تعديل طيران">ابدأ استفسارك <i class="fas fa-arrow-left"></i></a>
         </article>
         <article class="service-card reveal d1">
           <div class="service-icon"><i class="fas fa-passport"></i></div>
           <h3>خدمات الزيارة والتأشيرات</h3>
           <p>المساعدة في تجهيز متطلبات تأشيرات الزيارة ومتابعة الطلب، مع توضيح أن القرار النهائي للجهات الرسمية.</p>
+          <a href="#contact" class="service-link" data-chat-menu="2" data-chat-match="تأشيرات">اسأل عن الخدمة <i class="fas fa-arrow-left"></i></a>
         </article>
         <article class="service-card reveal d2">
           <div class="service-icon"><i class="fas fa-train"></i></div>
           <h3>حجوزات قطار الحرمين</h3>
           <p>الاستعلام عن مواعيد قطار الحرمين السريع وحجوزاته ومتابعتها للعملاء.</p>
+          <a href="#contact" class="service-link" data-chat-menu="4" data-chat-match="قطار الحرمين">اسأل عن الخدمة <i class="fas fa-arrow-left"></i></a>
         </article>
         <article class="service-card reveal">
           <div class="service-icon"><i class="fas fa-route"></i></div>
           <h3>خدمات السفر والإجراءات</h3>
           <p>المساعدة في ترتيب تفاصيل السفر وتوضيح الإجراءات والمتطلبات المرتبطة برحلتك.</p>
+          <a href="#contact" class="service-link" data-chat-menu="8" data-chat-match="استفسار عام">اسأل عن الخدمة <i class="fas fa-arrow-left"></i></a>
         </article>
         <article class="service-card reveal d1">
           <div class="service-icon"><i class="fas fa-headset"></i></div>
           <h3>متابعة الطلبات وخدمة العملاء</h3>
           <p>متابعة طلبك من أول استفسار حتى إتمام الإجراء، مع تحديثك بالمستجدات والرد على أسئلتك.</p>
+          <a href="#contact" class="service-link" data-chat-menu="#">تواصل مع موظف <i class="fas fa-arrow-left"></i></a>
         </article>
         <article class="service-card reveal d2">
           <div class="service-icon"><i class="fas fa-handshake"></i></div>
           <h3>خدمات المكتب والوساطة</h3>
           <p>نعمل كوسيط بينك وبين مزوّدي الخدمة والجهات الرسمية، ونوضّح الخيارات المتاحة بشكل مباشر.</p>
+          <a href="#contact" class="service-link" data-chat-menu="8" data-chat-match="استفسار عام">اسأل عن الخدمة <i class="fas fa-arrow-left"></i></a>
         </article>
+      </div>
+
+      <div class="quick-links" role="group" aria-label="خدمات إضافية">
+        <span class="quick-links-title"><i class="fas fa-bolt"></i> خدمات إضافية — اسأل مباشرة</span>
+        <div class="quick-links-row">
+          <a href="#contact" class="quick-link" data-chat-menu="3" data-chat-match="زيارة عائلية"><i class="fas fa-house-user"></i> زيارة عائلية للسعودية</a>
+          <a href="#contact" class="quick-link" data-chat-menu="5" data-chat-match="باركود"><i class="fas fa-qrcode"></i> باركود تأشيرات السعودية</a>
+          <a href="#contact" class="quick-link" data-chat-menu="6" data-chat-match="موافقات"><i class="fas fa-file-signature"></i> موافقات / خطابات ضمان</a>
+          <a href="#contact" class="quick-link" data-chat-menu="7" data-chat-match="تساهيل"><i class="fas fa-folder-open"></i> تأشير / تساهيل سابقًا / إنجاز</a>
+        </div>
       </div>
     </div>
   </section>
 
   <!-- How it works -->
-  <section id="how" class="section bg-soft">
+  <section id="how" class="section section-light">
     <div class="container">
       <div class="section-head reveal">
         <span class="eyebrow">كيف نعمل</span>
@@ -196,22 +235,28 @@
         <p>من أول استفسار وحتى التأكيد النهائي قبل أي إجراء</p>
       </div>
 
-      <div class="steps">
-        <div class="step reveal"><div class="step-num">1</div><h3>الاستفسار</h3><p>راسلنا عبر ماسنجر أو واتساب أو إنستغرام أو نموذج الموقع.</p></div>
-        <div class="step reveal d1"><div class="step-num">2</div><h3>مراجعة البيانات</h3><p>نراجع تفاصيل طلبك والمتطلبات ونوضّح الخيارات المتاحة.</p></div>
-        <div class="step reveal d2"><div class="step-num">3</div><h3>العرض والمتابعة</h3><p>نعرض الخيارات المناسبة ونتابع الإجراء مع الجهات المعنية.</p></div>
-        <div class="step reveal d3"><div class="step-num">4</div><h3>التأكيد النهائي</h3><p>نؤكد معك كل التفاصيل قبل أي دفع أو إصدار أو تقديم طلب.</p></div>
-      </div>
+      <ol class="steps">
+        <li class="step reveal"><div class="step-num">1</div><h3>الاستفسار</h3><p>راسلنا عبر ماسنجر أو واتساب أو إنستغرام أو نموذج الموقع.</p></li>
+        <li class="step reveal d1"><div class="step-num">2</div><h3>مراجعة البيانات</h3><p>نراجع تفاصيل طلبك والمتطلبات ونوضّح الخيارات المتاحة.</p></li>
+        <li class="step reveal d2"><div class="step-num">3</div><h3>العرض والمتابعة</h3><p>نعرض الخيارات المناسبة ونتابع الإجراء مع الجهات المعنية.</p></li>
+        <li class="step reveal d3"><div class="step-num">4</div><h3>التأكيد النهائي</h3><p>نؤكد معك كل التفاصيل قبل أي دفع أو إصدار أو تقديم طلب.</p></li>
+      </ol>
     </div>
   </section>
 
-  <!-- Trust (dark band) -->
+  <!-- Unified trust / why-us -->
   <section id="trust" class="section trust">
     <div class="container">
       <div class="section-head reveal">
         <span class="eyebrow">الموثوقية والوضوح</span>
         <h2>تعامل واضح وأمين</h2>
-        <p>نلتزم بالشفافية في التعامل مع بياناتك وطلبك</p>
+        <p>نلتزم بالشفافية في التعامل مع بياناتك وطلبك، ونوضّح حدود دورنا كوسيط خدمات</p>
+      </div>
+
+      <div class="pillars reveal">
+        <div class="pillar"><i class="fas fa-award"></i><div><strong>خبرة عملية</strong><span>تعامل عملي مع إجراءات السفر والتأشيرات</span></div></div>
+        <div class="pillar"><i class="fas fa-comments"></i><div><strong>متابعة الطلبات</strong><span>متابعة حالتك والرد على استفساراتك أولًا بأول</span></div></div>
+        <div class="pillar"><i class="fas fa-bolt"></i><div><strong>سرعة الرد</strong><span>تعامل سريع مع الحالات المرتبطة بالسفر</span></div></div>
       </div>
 
       <div class="trust-grid">
@@ -228,51 +273,14 @@
         <span class="legal-quick-links">
           <a href="privacy-policy.html"><i class="fas fa-shield-halved"></i> سياسة الخصوصية</a>
           <a href="terms.html"><i class="fas fa-file-lines"></i> الشروط والأحكام</a>
+          <a href="https://www.facebook.com/elameen24/reviews" target="_blank" rel="noopener noreferrer"><i class="fab fa-facebook-f"></i> آراء العملاء على فيسبوك</a>
         </span>
       </div>
     </div>
   </section>
 
-  <!-- Why us -->
-  <section id="why-us" class="section">
-    <div class="container">
-      <div class="section-head reveal">
-        <span class="eyebrow">نمط عملنا</span>
-        <h2>لماذا تتعامل معنا</h2>
-        <p>نسعى لتقديم خدمة موثوقة ومتابعة واضحة لعملائنا</p>
-      </div>
-      <div class="features-grid">
-        <div class="feature-item reveal"><div class="feature-icon"><i class="fas fa-award"></i></div><h3>خبرة عملية</h3><p>تعامل عملي مع إجراءات السفر والتأشيرات.</p></div>
-        <div class="feature-item reveal d1"><div class="feature-icon"><i class="fas fa-shield-alt"></i></div><h3>شفافية</h3><p>توضيح الإجراءات والمتطلبات بشكل مباشر.</p></div>
-        <div class="feature-item reveal d2"><div class="feature-icon"><i class="fas fa-comments"></i></div><h3>متابعة الطلبات</h3><p>متابعة حالتك والرد على استفساراتك أولًا بأول.</p></div>
-        <div class="feature-item reveal d3"><div class="feature-icon"><i class="fas fa-bolt"></i></div><h3>سرعة الرد</h3><p>تعامل سريع مع الحالات المرتبطة بالسفر حسب طبيعة الطلب.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Reviews -->
-  <section id="reviews" class="section bg-soft">
-    <div class="container">
-      <div class="section-head reveal">
-        <span class="eyebrow">آراء العملاء</span>
-        <h2>تفاعل عملائنا</h2>
-        <p>يمكنك الاطلاع على آراء وتفاعل بعض عملائنا من خلال صفحاتنا الرسمية</p>
-      </div>
-      <div class="reviews-grid">
-        <a href="https://www.facebook.com/elameen24/reviews" target="_blank" rel="noopener noreferrer" class="review-link reveal">
-          <span class="ic"><i class="fab fa-facebook-f"></i></span>
-          <div><h3>آراء العملاء على فيسبوك</h3><p>صفحة التقييمات الرسمية</p></div>
-        </a>
-        <a href="https://www.facebook.com/elameen24" target="_blank" rel="noopener noreferrer" class="review-link reveal d1">
-          <span class="ic"><i class="fab fa-facebook-f"></i></span>
-          <div><h3>صفحتنا الرسمية</h3><p>منشورات وتفاعل العملاء</p></div>
-        </a>
-      </div>
-    </div>
-  </section>
-
   <!-- Contact -->
-  <section id="contact" class="section">
+  <section id="contact" class="section section-light section-contact">
     <div class="container">
       <div class="section-head reveal">
         <span class="eyebrow">تواصل معنا</span>
@@ -405,6 +413,6 @@
     </div>
   </div>
 
-  <script src="js/main.js?v=20260627-passport1"></script>
+  <script src="js/main.js?v=20260801-xfade2"></script>
 </body>
 </html>

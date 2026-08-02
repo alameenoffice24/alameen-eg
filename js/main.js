@@ -140,7 +140,7 @@ document.addEventListener('DOMContentLoaded', function () {
   var chatMessages = document.querySelector('.chat-messages');
   var chatApiBase = window.ALAMEEN_CHAT_API_BASE || 'https://agency-booking.alameen-eg.xyz';
   var visitorKey = 'alameen_website_chat_visitor_id';
-  var greetingText = 'أهلاً بيك في مكتب الأمين ✈️\n\nاختار رقم الخدمة 👇\n\n1- ✈️ حجز / تعديل طيران\n2- 📋 تأشيرات\n3- 🇸🇦 زيارة عائلية للسعودية\n4- 🚄 قطار الحرمين\n5- 🔲 باركود تأشيرات السعودية\n6- 🔒 موافقات / خطابات ضمان\n7- 📁 تساهيل / إنجاز\n8- ℹ️ استفسار عام\n9- ⭕ طلب خارج القائمة\n\n──────────────\n99- ❌ إنهاء المحادثة\n#- 👤 التواصل مع موظف\n\nأو اكتب استفسارك مباشرةً وهنساعدك. ✍️';
+  var greetingText = 'أهلاً بيك في مكتب الأمين ✈️\n\nاختار رقم الخدمة 👇\n\n1- ✈️ حجز / تعديل طيران\n2- 📋 تأشيرات\n3- 🇸🇦 زيارة عائلية للسعودية\n4- 🚄 قطار الحرمين\n5- 🔲 باركود تأشيرات السعودية\n6- 🔒 موافقات / خطابات ضمان\n7- 📁 تأشير / تساهيل سابقًا / إنجاز\n8- ℹ️ استفسار عام\n9- ⭕ طلب خارج القائمة\n\n──────────────\n99- ❌ إنهاء المحادثة\n#- 👤 التواصل مع موظف\n\nأو اكتب استفسارك مباشرةً وهنساعدك. ✍️';
   var chatSeenMessages = {};
   var knownServerMessages = {};
   var historyLoaded = false;
@@ -180,6 +180,15 @@ document.addEventListener('DOMContentLoaded', function () {
     } catch (_) {
       return makeVisitorId();
     }
+  }
+
+  // Reads the stored id WITHOUT creating one — used to tell a genuinely new
+  // visitor from a returning one before we decide to auto-send.
+  function getStoredVisitorId() {
+    try {
+      var existing = localStorage.getItem(visitorKey);
+      return /^[A-Za-z0-9_-]{8,80}$/.test(existing || '') ? existing : null;
+    } catch (_) { return null; }
   }
 
   function messageKey(item, fallbackPrefix) {
@@ -577,53 +586,237 @@ document.addEventListener('DOMContentLoaded', function () {
     windowHasFocus = false;
   });
 
+  // Single send path for BOTH the visible form and programmatic sends
+  // (quick-links). Keeping one implementation avoids divergent behaviour —
+  // local echo, status bubble, visitor_id persistence and history refresh.
+  function sendChatMessage(text, opts) {
+    opts = opts || {};
+    text = String(text == null ? '' : text).trim();
+    if (!text) return Promise.resolve(null);
+    if (text.length > 1000) { showToast('الرسالة طويلة جدًا'); return Promise.resolve(null); }
+
+    chatInteracted = true;
+
+    if (!opts.silentEcho) {
+      addChatMessage(text, 'user', 'local:user:' + Date.now());
+      scrollChatToBottom();
+    }
+    var status = addChatMessage('جاري إرسال رسالتك...', 'status', 'local:status:' + Date.now());
+    scrollChatToBottom();
+
+    var btn = chatForm ? chatForm.querySelector('button') : null;
+    if (btn) btn.disabled = true;
+
+    return fetch(chatApiBase.replace(/\/$/, '') + '/api/public/website-chat/message', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        visitor_id: getVisitorId(),
+        message: text,
+        page_url: window.location.href
+      })
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok || data.ok === false) throw new Error(data.error || 'SEND_FAILED');
+        return data;
+      });
+    }).then(function (data) {
+      if (status) status.remove();
+      addChatMessage(data.reply || 'استلمنا رسالتك، وسيتم تحويلها للمتابعة من أحد أفراد الفريق في أقرب وقت.', 'bot', 'reply:' + (data.conversation_id || '') + ':' + Date.now());
+      scrollChatToBottom();
+      if (data.visitor_id) {
+        try { localStorage.setItem(visitorKey, data.visitor_id); } catch (_) {}
+      }
+      loadConversationHistory({ silent: true, forceScroll: true });
+      return data;
+    }).catch(function (err) {
+      if (status) status.remove();
+      addChatMessage('تعذّر إرسال الرسالة الآن. يمكنك استخدام ماسنجر أو رقم خدمة العملاء لحين عودة الخدمة.', 'bot', 'local:error:' + Date.now());
+      scrollChatToBottom();
+      throw err;
+    }).finally(function () {
+      if (btn) btn.disabled = false;
+      if (chatInput && !opts.keepFocus) chatInput.focus();
+    });
+  }
+
   if (chatForm) {
     chatForm.addEventListener('submit', function (e) {
       e.preventDefault();
-      chatInteracted = true;
       var text = chatInput ? chatInput.value.trim() : '';
       if (!text) return;
-      if (text.length > 1000) { showToast('الرسالة طويلة جدًا'); return; }
-      var localKey = 'local:user:' + Date.now();
-      addChatMessage(text, 'user', localKey);
-      scrollChatToBottom();
       chatInput.value = '';
       autosizeChatInput();
-      var status = addChatMessage('جاري إرسال رسالتك...', 'status', 'local:status:' + Date.now());
-      scrollChatToBottom();
-      var btn = chatForm.querySelector('button');
-      if (btn) btn.disabled = true;
-      fetch(chatApiBase.replace(/\/$/, '') + '/api/public/website-chat/message', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          visitor_id: getVisitorId(),
-          message: text,
-          page_url: window.location.href
-        })
-      }).then(function (res) {
-        return res.json().catch(function () { return {}; }).then(function (data) {
-          if (!res.ok || data.ok === false) throw new Error(data.error || 'SEND_FAILED');
-          return data;
-        });
-      }).then(function (data) {
-        if (status) status.remove();
-        addChatMessage(data.reply || 'استلمنا رسالتك، وسيتم تحويلها للمتابعة من أحد أفراد الفريق في أقرب وقت.', 'bot', 'reply:' + (data.conversation_id || '') + ':' + Date.now());
-        scrollChatToBottom();
-        if (data.visitor_id) {
-          try { localStorage.setItem(visitorKey, data.visitor_id); } catch (_) {}
-        }
-        loadConversationHistory({ silent: true, forceScroll: true });
-      }).catch(function () {
-        if (status) status.remove();
-        addChatMessage('تعذّر إرسال الرسالة الآن. يمكنك استخدام ماسنجر أو رقم خدمة العملاء لحين عودة الخدمة.', 'bot', 'local:error:' + Date.now());
-        scrollChatToBottom();
-      }).finally(function () {
-        if (btn) btn.disabled = false;
-        if (chatInput) chatInput.focus();
-      });
+      sendChatMessage(text).catch(function () {});
     });
   }
+
+  // Programmatic API for the rest of the site (quick-links).
+  window.AlameenChat = {
+    open: openChat,
+    close: closeChat,
+    send: sendChatMessage,
+    hasHistory: hasExistingHistory
+  };
+
+  // ── Quick-links → chat (data-chat-menu) ──────────────────────────────────
+  // Any element carrying data-chat-menu="N" opens the widget and sends N.
+  //
+  // Menu numbers are DATA, not constants: they are built at runtime from
+  // office-services `menu_number` (see websiteChat.js buildWelcomeMenu and the
+  // n8n [IDLE] Main Menu node). A number hardcoded here would silently point at
+  // the wrong flow if someone renumbers a service in Service Builder — so we
+  // resolve against the live menu by label and treat the attribute as fallback.
+  var menuIndexPromise = null;
+
+  function loadMenuIndex() {
+    if (menuIndexPromise) return menuIndexPromise;
+    menuIndexPromise = fetch(chatApiBase.replace(/\/$/, '') + '/api/public/website-chat/menu', {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (res) {
+      return res.json();
+    }).then(function (data) {
+      var rows = [];
+      if (data && data.ok && data.menu) {
+        String(data.menu).split('\n').forEach(function (line) {
+          var m = line.match(/^\s*(\d{1,3})\s*-\s*(.+?)\s*$/);
+          if (m) rows.push({ num: m[1], label: m[2] });
+        });
+      }
+      return rows;
+    }).catch(function () { return []; });
+    return menuIndexPromise;
+  }
+
+  // `match` is a stable fragment of the service label (e.g. "قطار الحرمين").
+  function resolveMenuNumber(fallback, match) {
+    if (!match) return Promise.resolve(fallback);
+    return loadMenuIndex().then(function (rows) {
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].label.indexOf(match) !== -1) return rows[i].num;
+      }
+      return fallback;   // service renamed/removed, or menu unreachable
+    });
+  }
+
+  // Owner decision (2026-08-02): consistent switching between website services
+  // outweighs preserving an unfinished flow. A visitor who already has history
+  // (or already picked a service) is RESET first with the real reset command,
+  // then given the newly selected service — see the click handler below.
+  //
+  // RESET_TOKEN is the brain's canonical "back to main menu" command. Verified
+  // in the live published AMEEN-V1 workflow, node [SPINE] Pre-Process:
+  //   const isMenu = ['00', 'جديد', 'ابدأ', ...]
+  // It is handled BEFORE any channel branching, so it applies to website chat
+  // exactly as it does to Telegram/Messenger.
+  var RESET_TOKEN = '00';
+
+  // The brain's staff-handoff command. Verified in the live AMEEN-V1 workflow,
+  // node [SPINE] Pre-Process: `const isHandoff = ['#', 'موظف', ...]`.
+  var HANDOFF_TOKEN = '#';
+
+  // True when this trigger already IS the reset command, so we never send 00
+  // twice. Compared against the RESOLVED value, not the raw attribute, so a
+  // trigger that resolves to the reset command through the live menu is also
+  // covered. Deliberately generic — no per-menu-number special cases.
+  function isResetToken(value) {
+    return String(value == null ? '' : value).trim() === RESET_TOKEN;
+  }
+
+  // Owner decision (2026-08-02): the handoff is exempt from the reset. Sending
+  // 00 before # would clear current_state/module/module_step, so the employee
+  // would receive the visitor with their booking context already wiped — the
+  // opposite of what a handoff needs. Same shape as isResetToken: a single
+  // token-level predicate, no per-service-number branching.
+  function isHandoffToken(value) {
+    return String(value == null ? '' : value).trim() === HANDOFF_TOKEN;
+  }
+
+  function hasExistingHistory() {
+    var vid = getStoredVisitorId();
+    if (!vid) return Promise.resolve(false);
+    return fetch(chatApiBase.replace(/\/$/, '') + '/api/public/website-chat/conversation?visitor_id=' + encodeURIComponent(vid), {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (res) {
+      return res.json();
+    }).then(function (data) {
+      return Boolean(data && Array.isArray(data.messages) && data.messages.length > 0);
+    }).catch(function () {
+      return true;   // unknown → assume returning, the safe direction
+    });
+  }
+
+  var quickLinkBusy = false;
+
+  // The in-flight flag alone is not enough. A reset+select is two chained
+  // requests, so the busy window closes the moment the pair completes — a
+  // double-click (or an impatient second tap on mobile) landing just after that
+  // fires a SECOND full 00+number sequence. Observed in browser testing as
+  // ["00","6","00","6"]. This short trailing cooldown swallows that second
+  // activation. It delays no message: the first sequence is already sent, and a
+  // deliberate later click is unaffected.
+  var QUICK_LINK_COOLDOWN_MS = 800;
+  var quickLinkCooldownTimer = null;
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('[data-chat-menu]') : null;
+    if (!el) return;
+
+    e.preventDefault();
+    if (quickLinkBusy) return;          // debounce: one send in flight at a time
+    quickLinkBusy = true;
+    el.classList.add('is-sending');
+    el.setAttribute('aria-busy', 'true');
+
+    function release() {
+      el.classList.remove('is-sending');
+      el.removeAttribute('aria-busy');
+      // Stay "busy" for the cooldown so a double-click cannot start a second
+      // 00+number sequence. Cleared on a timer, never left stuck.
+      if (quickLinkCooldownTimer) clearTimeout(quickLinkCooldownTimer);
+      quickLinkCooldownTimer = setTimeout(function () {
+        quickLinkCooldownTimer = null;
+        quickLinkBusy = false;
+      }, QUICK_LINK_COOLDOWN_MS);
+    }
+
+    openChat();
+
+    var token = el.getAttribute('data-chat-menu');
+    var match = el.getAttribute('data-chat-match');
+
+    // Resolve the target value and the visitor's history state in parallel;
+    // neither depends on the other, and both must be known before we send.
+    // '#' (staff handoff) is not a numbered row; send it verbatim.
+    var resolveValue = isHandoffToken(token)
+      ? Promise.resolve(HANDOFF_TOKEN)
+      : resolveMenuNumber(token, match);
+
+    Promise.all([resolveValue, hasExistingHistory()]).then(function (out) {
+      var value = out[0];
+      var returning = out[1];
+
+      // Send exactly one message when:
+      //   - the visitor is fresh (a new conversation never gets 00), or
+      //   - the trigger already IS the reset command (never send 00 twice), or
+      //   - the trigger is the staff handoff (must keep its context — see
+      //     isHandoffToken above).
+      if (!returning || isResetToken(value) || isHandoffToken(value)) {
+        return sendChatMessage(value, { keepFocus: true });
+      }
+
+      // Returning visitor / previously selected a service: reset first, then
+      // start the newly selected one. STRICTLY sequential — the second send is
+      // chained off the first's resolution, so the brain can never receive the
+      // pair out of order. sendChatMessage rejects on a failed send, so the
+      // menu number is only sent AFTER the reset was successfully initiated.
+      return sendChatMessage(RESET_TOKEN, { keepFocus: true }).then(function () {
+        return sendChatMessage(value, { keepFocus: true });
+      });
+    }).then(release, release);
+  });
 
   // ── Passport image attach (MC-4ZG) ────────────────────────────────────────
   // Sends an inline passport photo through the SAME website-chat endpoint as text.
@@ -684,3 +877,100 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 });
+
+/* ---- Hero video (cross-faded loop) ----
+   The supplied clip does not loop seamlessly — its first and last frames
+   differ noticeably — so instead of a hard cut we run two stacked layers and
+   dissolve the next pass in over the tail of the current one.
+
+   Driven by `timeupdate` rather than requestAnimationFrame: rAF is throttled
+   to a near-stop in background tabs (and in headless), which would strand a
+   layer on its final frame. `ended` is kept as a guaranteed safety net. */
+(function () {
+  var a = document.querySelector('.hero-video-a');
+  var b = document.querySelector('.hero-video-b');
+  if (!a) return;
+
+  var FADE = 0.7;                       // seconds; must match --hero-fade in CSS
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (reduce || !b) {
+    if (reduce) { a.removeAttribute('autoplay'); a.pause(); }
+    return;
+  }
+
+  var layers = [a, b];
+  var idx = 0;                          // index of the layer currently on screen
+  var swapping = false;
+  var started = false;
+
+  function play(v) {
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+
+  function swap() {
+    if (swapping) return;
+    swapping = true;
+
+    var cur = layers[idx];
+    var nxt = layers[1 - idx];
+
+    try { nxt.currentTime = 0; } catch (e) {}
+    play(nxt);
+    nxt.classList.add('is-visible');
+    cur.classList.remove('is-visible');
+
+    window.setTimeout(function () {
+      cur.pause();
+      try { cur.currentTime = 0; } catch (e) {}
+      idx = 1 - idx;
+      swapping = false;
+    }, FADE * 1000);
+  }
+
+  function onTimeUpdate(e) {
+    var cur = e.target;
+    if (swapping || cur !== layers[idx] || !cur.duration) return;
+    if (cur.currentTime >= cur.duration - FADE) swap();
+  }
+
+  // Safety net: if a layer ever reaches the end without the fade firing,
+  // swap immediately rather than freezing on the last frame.
+  function onEnded(e) {
+    if (e.target !== layers[idx]) return;
+    swap();
+  }
+
+  layers.forEach(function (v) {
+    v.addEventListener('timeupdate', onTimeUpdate);
+    v.addEventListener('ended', onEnded);
+  });
+
+  function start() {
+    if (started) return;
+    started = true;
+
+    // JS owns the loop from here; drop the no-JS hard-cut fallback.
+    a.removeAttribute('loop');
+    a.loop = false;
+
+    // Same URL as A, so this is served from cache rather than re-downloaded.
+    if (!b.src) { b.src = a.currentSrc || a.querySelector('source').src; }
+    b.load();
+
+    a.classList.add('is-visible');
+    play(a);
+  }
+
+  a.addEventListener('canplaythrough', start);
+  if (a.readyState >= 4) start();
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      a.pause(); b.pause();
+    } else if (started) {
+      play(layers[idx]);
+    }
+  });
+})();
