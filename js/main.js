@@ -596,6 +596,22 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
+  // Persistent system notice, outside the periodically re-rendered history.
+  var chatNotice = document.querySelector('.chat-notice');
+  var chatNoticeText = document.querySelector('.chat-notice-text');
+  var chatNoticeClose = document.querySelector('.chat-notice-close');
+
+  function showChatNotice(text) {
+    if (!chatNotice || !chatNoticeText) return;
+    chatNoticeText.textContent = text;
+    chatNotice.hidden = false;
+    setTimeout(scrollChatToBottom, 30);
+  }
+  function clearChatNotice() {
+    if (chatNotice) chatNotice.hidden = true;
+  }
+  if (chatNoticeClose) chatNoticeClose.addEventListener('click', clearChatNotice);
+
   function openChat() {
     if (!siteChat || !chatPanel || !chatLauncher) return;
     chatInteracted = true;
@@ -672,6 +688,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (text.length > 1000) { showToast('الرسالة طويلة جدًا'); return Promise.resolve(null); }
 
     chatInteracted = true;
+    clearChatNotice();
 
     if (!opts.silentEcho) {
       addChatMessage(text, 'user', 'local:user:' + Date.now());
@@ -1004,13 +1021,7 @@ document.addEventListener('DOMContentLoaded', function () {
           if (token.cancelled) return;
           if (!confirmed) {
             // Never fire the number into an unknown state.
-            var failMsg = 'تعذّر الرجوع للقائمة الرئيسية الآن. اكتب 00 ثم اختر الخدمة، أو حاول مرة أخرى.';
-            addChatMessage(failMsg, 'status', 'local:resetfail:' + Date.now());
-            scrollChatToBottom();
-            // The conversation re-renders from the server every 8s, which drops
-            // local-only bubbles — so surface the failure in the toast too,
-            // otherwise the user can be left with no feedback at all.
-            showToast(failMsg);
+            showChatNotice('تعذّر الرجوع للقائمة الرئيسية الآن. اكتب 00 ثم اختر الخدمة، أو حاول مرة أخرى.');
             return;
           }
           return sendChatMessage(value, { keepFocus: true });
