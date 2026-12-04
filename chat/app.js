@@ -27,6 +27,7 @@
   var searchToken = 0;
   var elapsedTimer = 0;
   var slowShown = false;
+  var SLOW_PROMPT_MS = 60000;                 // «keep waiting or talk to staff» only after the usual search time has passed
   var query = new URLSearchParams(location.search);
   var nudgeMs = Math.max(0, Number(query.get('nudge')) || 45000);
   var summarySeed = sessionSeed();
@@ -274,6 +275,28 @@
     else if (step === 'summary') showSummary();
   }
 
+  /* Small CSS-animated drawing per trip type. Planes point and fly the Arabic reading way (right to left). */
+  function tripArt(type) {
+    var ns = 'http://www.w3.org/2000/svg';
+    function el(tag, attrs, parent) { var e = document.createElementNS(ns, tag); Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); }); parent.appendChild(e); return e; }
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 80 48'); svg.setAttribute('class', 'trip-art trip-art-' + type); svg.setAttribute('aria-hidden', 'true');
+    function plane(cls, turn) {
+      var move = el('g', { 'class': 'tp ' + cls }, svg);
+      el('path', { d: 'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z', transform: 'rotate(' + turn + ') scale(.74) translate(-11.5 -12)' }, move);
+    }
+    function dot(x, y) { el('circle', { 'class': 'td', cx: x, cy: y, r: 3.2 }, svg); }
+    if (type === 'oneway') {
+      el('path', { 'class': 'tl', d: 'M72 28H8' }, svg); dot(72, 28); dot(8, 28); plane('tp-one', -90);
+    } else if (type === 'roundtrip') {
+      el('path', { 'class': 'tl', d: 'M72 24C56 5 24 5 8 24' }, svg); el('path', { 'class': 'tl', d: 'M8 24C24 43 56 43 72 24' }, svg); dot(72, 24); dot(8, 24);
+      plane('tp-go', -90); plane('tp-back', 90);
+    } else {
+      el('path', { 'class': 'tl', d: 'M70 36Q55 4 40 22Q25 -6 10 30' }, svg); dot(70, 36); dot(40, 22); dot(10, 30); plane('tp-multi', -90);
+    }
+    return svg;
+  }
+
   function showTripType(withPrompt) {
     if (withPrompt) addBot(COPY.say('tripType'));
     var group = node('div', 'trip-options');
@@ -297,8 +320,16 @@
       state.legs = [];
       completeStep('tripType', 'from');
     }, { key: 'tripType', label: 'نوع الرحلة', value: state.tripType }));
-    var multi = group.querySelector('[data-value="multicity"]');
-    if (multi) { multi.appendChild(node('small', 'trip-subtitle', 'ذهاب من مطار ورجوع من مطار تاني')); multi.appendChild(node('small', 'trip-example', 'مثلًا: تسافر القاهرة ← جدة، وترجع من المدينة المنورة ← القاهرة')); }
+    Array.prototype.forEach.call(group.querySelectorAll('.chip'), function (card) {
+      var label = node('span', 'trip-label', card.textContent);
+      card.textContent = '';
+      card.appendChild(tripArt(card.dataset.value));
+      card.appendChild(label);
+    });
+    var note = node('div', 'trip-note');
+    note.appendChild(node('small', 'trip-subtitle', 'وجهات متعددة: ذهاب من مطار ورجوع من مطار تاني'));
+    note.appendChild(node('small', 'trip-example', 'مثلًا: تسافر القاهرة ← جدة، وترجع من المدينة المنورة ← القاهرة'));
+    group.appendChild(note);
     log.appendChild(group);
     scrollLog();
   }
@@ -624,6 +655,7 @@
       elapsedTimer = setInterval(function () { updateElapsed(status, Date.now() - startedAt); }, 250);
       poll(started.id, status, token);
     }).catch(function (error) {
+      if (token !== searchToken) return;
       searchPending = false;
       startButton.disabled = false;
       showSearchError(error && error.code);
@@ -660,6 +692,7 @@
     var line = node('div', 'status-line', COPY.fmt(COPY.raw.searchLines[0], searchVars()));
     line.setAttribute('aria-live', 'off');
     wrap.appendChild(line);
+    wrap.appendChild(node('div', 'search-eta', COPY.raw.searchEta));
     var elapsed = node('div', 'elapsed', '٠ ثانية');
     wrap.appendChild(elapsed);
     return { wrap: wrap, elapsed: elapsed, line: line, lineIdx: 0 };
@@ -683,7 +716,7 @@
       if (!searchPending || token !== searchToken) return;
       updateElapsed(status, result.elapsedMs);
       if (result.state === 'pending') {
-        if (result.elapsedMs > 9000 && !slowShown) showSlowActions(status);
+        if (result.elapsedMs >= SLOW_PROMPT_MS && !slowShown) showSlowActions(status);
         setTimeout(function () { poll(id, status, token); }, 1000);
       } else if (result.state === 'done') {
         finishSearch(status, result.results || [], result.partial);
@@ -698,7 +731,7 @@
 
   function showSlowActions(status) {
     slowShown = true;
-    Events.track('search_slow', { seconds: 9 });
+    Events.track('search_slow', { seconds: SLOW_PROMPT_MS / 1000 });
     status.wrap.appendChild(node('div', 'status-line', COPY.raw.searchStillGoing));
     var actions = node('div', 'actions');
     actions.appendChild(makeButton(COPY.raw.waitMore, 'btn-primary', function () { actions.remove(); resetSilence(); }));
@@ -792,14 +825,33 @@
     scrollToBlock(activeResults.el.previousElementSibling || activeResults.el);           // read from the first card down
   }
 
+  /* «كل الخدمات»: leaves whatever step is open (picker, running search, results) and always shows something. */
+  function openMenu() {
+    if (staffMode !== 'bot') {                      // the conversation belongs to the staff member: say so instead of ignoring the tap
+      var old = log.querySelector('.menu-staff-note'); if (old) old.remove();
+      addBot(COPY.raw.menuWithStaff).classList.add('menu-staff-note');
+      return;
+    }
+    searchPending = false; searchToken += 1; clearInterval(elapsedTimer);
+    Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); });
+    clearAirportPicker(); retireResults(); dropLineOptions(); returnToSummary = false; state = freshState(); clearAnswers();
+    var last = log.lastElementChild;               // tapped again with the list already last: replace it, do not stack copies
+    if (last && last.classList.contains('service-grid')) { if (last.previousElementSibling && last.previousElementSibling.classList.contains('menu-prompt')) last.previousElementSibling.remove(); last.remove(); }
+    showGreeting(false);
+    var grid = log.lastElementChild, prompt = grid.previousElementSibling;
+    prompt.classList.add('menu-prompt'); grid.classList.add('menu-open');
+    scrollToBlock(prompt);
+  }
+
   function serviceTap(service, label) {
     resetSilence();
     Events.track('service_tap', { service: service });
-    if (service === 'menu') { if (staffMode === 'bot') { retireResults(); state = freshState(); clearAnswers(); showGreeting(false); } return; }
+    if (service === 'menu') { openMenu(); return; }
     if (service === 'handoff') { addMe(label + ' ✓'); openHandoff(); return; }
     if (service !== 'flight') { selectService(menuNumber(service), label); return; }
     retireResults(); clearAnswers(); dropLineOptions(); state = freshState(); state.service = service; answer('service', label);
-    withTyping(transport.send({ kind: 'service', value: service })).then(function () { showStep('tripType'); }).catch(function () { addBot(COPY.say('errorFriendly')); });
+    var chosen = state;
+    withTyping(transport.send({ kind: 'service', value: service })).then(function () { if (state === chosen) showStep('tripType'); }).catch(function () { addBot(COPY.say('errorFriendly')); });
   }
 
   /* ---- every other service = the office's existing assistant (same numbers, same wording), shown in the new style ---- */

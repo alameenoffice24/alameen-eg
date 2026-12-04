@@ -258,7 +258,7 @@
         s.failures = 0;
         if (data.state === 'done') return { state: 'done', elapsedMs: elapsed, partial: !!data.partial, results: (data.results || []).map(function (r) { return mapResult(r, s.request, id); }) };
         return { state: data.state === 'pending' ? 'pending' : 'error', elapsedMs: elapsed };
-      }).catch(function () { s.failures += 1; return { state: s.failures > 5 ? 'error' : 'pending', elapsedMs: Date.now() - self.searches[id].started }; });
+      }).catch(function () { s.failures += 1; var waited = Date.now() - s.started; return { state: s.failures > 5 && waited > 60000 ? 'error' : 'pending', elapsedMs: waited }; });
   };
 
   function LiveTransport() {
