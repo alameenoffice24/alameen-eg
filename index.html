@@ -41,13 +41,20 @@
   <!-- Fonts (Arabic display) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://agency-booking.alameen-eg.xyz" crossorigin>
+  <link rel="preload" as="image" href="images/hero-motion/hero-poster-1280.webp" media="(max-width: 960px)" fetchpriority="high">
+  <link rel="preload" as="image" href="images/hero-motion/hero-poster-1920.webp" media="(min-width: 961px)" fetchpriority="high">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <!-- Font Awesome -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print" onload="this.media='all'">
+  <noscript>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  </noscript>
 
   <!-- Styles -->
-  <link rel="stylesheet" href="css/style.css?v=20261204-nour">
+  <link rel="stylesheet" href="css/style.css?v=20261205-speed">
 
   <!-- Structured data: honest local business (no license/rating/street claims) -->
   <script type="application/ld+json">
@@ -86,7 +93,7 @@
   <header class="header header-glass">
     <div class="container">
       <a href="index.html" class="logo">
-        <img src="images/alameen-logo-header.png" alt="مكتب الأمين" class="logo-img">
+        <img src="images/alameen-logo-header.webp" alt="مكتب الأمين" class="logo-img">
         <span class="logo-text">مكتب الأمين<small>لخدمات الزيارة والتأشيرات</small></span>
       </a>
 
@@ -117,17 +124,15 @@
       <div class="hero-scene-canvas">
         <!-- The clip already contains the globe, Kaaba, rings, landmarks,
              airplane and the travel documents, so no overlay layers are used.
-             hero.mp4 is the supplied master, copied verbatim (no re-encode). -->
-        <!-- Two stacked layers: the clip does not loop seamlessly, so JS
-             cross-fades layer B in over layer A at the wrap point. The `loop`
-             attribute on A is the no-JS fallback (hard cut) and is removed by
-             JS when the cross-fade takes over. B gets its src from JS once A
-             has buffered, so the file is fetched once and reused from cache. -->
-        <video class="hero-video hero-video-a" autoplay muted loop playsinline
-               preload="auto"
-               poster="images/hero-motion/hero-poster.jpg?v=7">
-          <source src="images/hero-motion/hero.mp4?v=7" type="video/mp4">
-        </video>
+             hero-1920.mp4 / hero-1280.mp4 are web encodes of the supplied
+             master hero.mp4 (kept beside them). -->
+        <!-- Neither layer has a src in the HTML: the poster (canvas background)
+             is shown first and js/main.js downloads the clip once, after the
+             page has loaded, and not at all on Save-Data / slow connections.
+             Two stacked layers because the clip does not loop seamlessly. -->
+        <video class="hero-video hero-video-a" muted loop playsinline preload="none"
+               data-src="images/hero-motion/hero-1920.mp4"
+               data-src-small="images/hero-motion/hero-1280.mp4"></video>
         <video class="hero-video hero-video-b" muted playsinline
                preload="none" aria-hidden="true"></video>
       </div>
@@ -341,7 +346,7 @@
       <div class="footer-content">
         <div class="footer-brand">
           <a href="index.html" class="logo">
-            <img src="images/alameen-logo-header.png" alt="مكتب الأمين" class="logo-img">
+            <img src="images/alameen-logo-header.webp" loading="lazy" decoding="async" alt="مكتب الأمين" class="logo-img">
             <span class="logo-text">مكتب الأمين<small>لخدمات الزيارة والتأشيرات</small></span>
           </a>
           <p>مكتب خدمات يقدّم المساعدة والوساطة في حجز الطيران والتأشيرات وخدمات السفر — القاهرة، مصر.</p>
@@ -396,6 +401,6 @@
     </div>
   </div>
 
-  <script src="js/main.js?v=20261204-nour"></script>
+  <script src="js/main.js?v=20261205-speed"></script>
 </body>
 </html>

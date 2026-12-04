@@ -213,7 +213,7 @@ ul { list-style: none; }
 .hero-scene-canvas {
   --hero-fade: 0.7s;
   position: absolute; inset: 0;
-  background: #04101d url('../images/hero-motion/hero-poster.jpg?v=7') center / cover no-repeat;
+  background: #04101d url('../images/hero-motion/hero-poster-1920.webp') center / cover no-repeat;
 }
 .hero-video {
   position: absolute; inset: 0;
@@ -972,7 +972,7 @@ html:not(.js) .hero-video-b { display: none; }
   .hero-text-shade { display: none; }
   .hero-text > p { max-width: none; }
   .hero-scene { position: relative; inset: auto; height: clamp(330px, 76vw, 520px); flex-shrink: 0; width: 100%; }
-  .hero-scene-canvas { position: absolute; inset: 0; top: 0; transform: none; width: 100%; height: 100%; }
+  .hero-scene-canvas { position: absolute; inset: 0; top: 0; transform: none; width: 100%; height: 100%; background-image: url('../images/hero-motion/hero-poster-1280.webp'); }
   .hero-visual-anchor { display: none; }
   .hero-strip { position: relative; inset: auto; order: 3; flex-shrink: 0; }
   .hero-strip-inner { justify-content: center; }

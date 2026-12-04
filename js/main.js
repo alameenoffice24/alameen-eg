@@ -152,7 +152,7 @@ document.addEventListener('DOMContentLoaded', function () {
     chatOverlay.setAttribute('aria-label', 'محادثة مكتب الأمين');
     chatFrame = document.createElement('iframe');
     chatFrame.title = 'محادثة مكتب الأمين';
-    chatFrame.src = 'chat/?embed=1&v=20261204-3';
+    chatFrame.src = 'chat/?embed=1&v=20261205-1';
     chatOverlay.appendChild(chatFrame);
     document.body.appendChild(chatOverlay);
     if (window.visualViewport) {
@@ -164,6 +164,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function showChat(open) {
     chatOpen = open;
+    document.dispatchEvent(new CustomEvent('alameen:chat', { detail: { open: open } }));   // the hero video yields to the chat
     chatOverlay.classList.toggle('open', open);
     document.documentElement.classList.toggle('nour-lock', open);
     if (chatLauncher) chatLauncher.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -178,6 +179,7 @@ document.addEventListener('DOMContentLoaded', function () {
       chatReturnFocus = document.activeElement;
       // one history entry, so the phone's Back button closes the chat instead of leaving the site
       if (!(window.history.state && window.history.state.nourChat)) window.history.pushState({ nourChat: true }, '');
+      document.dispatchEvent(new CustomEvent('alameen:chat', { detail: { open: true } }));
       fitChat();
       window.requestAnimationFrame(function () { showChat(true); });
       chatOpen = true;
@@ -242,10 +244,8 @@ document.addEventListener('DOMContentLoaded', function () {
   var FADE = 0.7;                       // seconds; must match --hero-fade in CSS
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  if (reduce || !b) {
-    if (reduce) { a.removeAttribute('autoplay'); a.pause(); }
-    return;
-  }
+  // Reduced motion keeps the still poster, so the clip is never downloaded.
+  if (reduce || !b) return;
 
   var layers = [a, b];
   var idx = 0;                          // index of the layer currently on screen
@@ -296,29 +296,98 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   function start() {
-    if (started) return;
+    if (started || chatIsOpen) return;
     started = true;
 
-    // JS owns the loop from here; drop the no-JS hard-cut fallback.
+    // JS owns the loop from here.
     a.removeAttribute('loop');
     a.loop = false;
 
-    // Same URL as A, so this is served from cache rather than re-downloaded.
-    if (!b.src) { b.src = a.currentSrc || a.querySelector('source').src; }
-    b.load();
-
-    a.classList.add('is-visible');
+    // Fade in only once frames are really moving; until then the poster stays.
+    a.addEventListener('playing', function () { if (idx === 0 && !swapping) a.classList.add('is-visible'); }, { once: true });
     play(a);
   }
 
-  a.addEventListener('canplaythrough', start);
-  if (a.readyState >= 4) start();
+  /* Loading: the clip is fetched once, at low priority, only after the page has
+     loaded, then shared by both layers. Opening the chat aborts the download
+     (it resumes after the chat closes) or pauses playback. */
+  var chatIsOpen = false, ready = false, request = null;
+  var link = navigator.connection || {};
+  var saveData = link.saveData === true || /(^|-)(2g|3g)$/.test(link.effectiveType || '') || (link.downlink > 0 && link.downlink < 1.5);
+  if (saveData || !window.fetch || !window.URL || !window.AbortController) return;
+
+  function load() {
+    if (ready || request || chatIsOpen || document.hidden) return;
+    var small = window.matchMedia && window.matchMedia('(max-width: 960px)').matches;
+    var mine = request = new AbortController();
+    fetch(a.getAttribute(small ? 'data-src-small' : 'data-src'), { signal: mine.signal, priority: 'low' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP_' + r.status); return r.blob(); })
+      .then(function (blob) {
+        if (mine !== request) return;
+        request = null;
+        ready = true;
+        var url = URL.createObjectURL(blob);
+        a.preload = b.preload = 'auto';
+        a.src = url;
+        b.src = url;
+        a.load(); b.load();
+        start();            // play() also makes iOS buffer a video that has no autoplay attribute
+      })
+      .catch(function () { if (mine === request) request = null; });   // the poster simply stays
+  }
+
+  var pageReady = false;
+  function whenLoaded() {
+    var go = function () { pageReady = true; load(); };
+    if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 2000 });
+    else window.setTimeout(go, 600);
+  }
+  if (document.readyState === 'complete') whenLoaded();
+  else window.addEventListener('load', whenLoaded);
+
+  function resume() {
+    if (chatIsOpen || document.hidden || !pageReady) return;
+    if (!ready) load();
+    else if (started) play(layers[idx]);
+    else start();
+  }
+
+  function halt() {
+    if (request) { var r = request; request = null; r.abort(); }
+    a.pause(); b.pause();
+  }
+
+  document.addEventListener('alameen:chat', function (e) {
+    var open = !!(e.detail && e.detail.open);
+    if (open === chatIsOpen) return;
+    chatIsOpen = open;
+    if (open) halt(); else resume();
+  });
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
       a.pause(); b.pause();
-    } else if (started) {
-      play(layers[idx]);
+    } else {
+      resume();
     }
   });
+})();
+
+/* ---- Warm up the chat once the page is idle, so tapping it opens quickly ---- */
+(function () {
+  var link = navigator.connection || {};
+  if (link.saveData === true || /2g$/.test(link.effectiveType || '')) return;
+  function prefetch() {
+    ['style.css', 'copy.js', 'airports.js', 'logic.js', 'config.js', 'proof.js', 'transport.js', 'logos.js', 'results.js', 'app.js']
+      .map(function (f) { return 'chat/' + f + '?v=20261205-1'; })
+      .concat('chat/?embed=1&v=20261205-1')
+      .forEach(function (href) {
+        var l = document.createElement('link');
+        l.rel = 'prefetch';
+        l.href = href;
+        document.head.appendChild(l);
+      });
+  }
+  if (document.readyState === 'complete') prefetch();
+  else window.addEventListener('load', prefetch);
 })();
