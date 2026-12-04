@@ -33,6 +33,7 @@ button{font-family:inherit}
 .demo-badge{font-size:11px;font-weight:700;color:var(--navy);background:var(--gold2);border-radius:999px;padding:3px 9px;white-space:nowrap}
 .handoff-btn{border:1.5px solid #ffffff55;background:#ffffff14;color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;min-height:44px;cursor:pointer;white-space:nowrap;transition:background .2s,transform .12s}
 .handoff-btn:hover{background:#ffffff26}.handoff-btn:active{transform:scale(.95)}
+.handoff-btn[hidden],.chip[hidden]{display:none!important}
 @media (max-width:380px){.demo-badge{display:none}.handoff-btn{padding:7px 10px;font-size:12px}}
 
 /* log */
@@ -42,6 +43,9 @@ button{font-family:inherit}
 .bubble{padding:10px 14px;border-radius:18px;line-height:1.75;font-size:15.5px;word-break:break-word}
 .msg.bot .bubble{background:var(--card);border-start-start-radius:5px;box-shadow:0 1px 2px #0b1f3a14,0 4px 14px #0b1f3a0d}
 .msg.me .bubble{background:linear-gradient(135deg,var(--navy2),var(--navy3));color:#fff;border-start-end-radius:5px}
+.msg.staff{align-self:flex-start}.msg.staff .bubble{background:#fff;border:1px solid #b9c9e2;border-start-start-radius:5px;display:flex;flex-direction:column;gap:3px}
+.staff-label{font-size:11px;font-weight:800;color:var(--navy3)}
+.staff-customer.send-failed .bubble{background:#7b2d22}.retry-send{display:block;margin-top:7px;border:1px solid #ffffff88;background:#fff;color:#7b2d22;border-radius:999px;padding:5px 10px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
 .em{display:inline-block;margin-inline-start:6px;animation:pop .7s .12s var(--ease) both}
 .msg.me .em{animation:none}
 @keyframes slide{from{opacity:0;transform:translateY(14px) scale(.97)}}
@@ -130,9 +134,11 @@ button{font-family:inherit}
 .flight-card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:13px 14px;display:flex;flex-direction:column;gap:6px;animation:cardIn .5s var(--ease) both}
 .results .flight-card:nth-child(2){animation-delay:.12s}.results .flight-card:nth-child(3){animation-delay:.24s}.results .flight-card:nth-child(n+4){animation-delay:.34s}
 @keyframes cardIn{from{opacity:0;transform:translateY(22px) scale(.95)}}
-.fc-head{display:flex;justify-content:space-between;gap:8px;font-weight:800}
+.fc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-weight:800}
+.result-number{color:var(--navy);white-space:nowrap}
 .code{direction:ltr;unicode-bidi:isolate;color:var(--navy3);font-weight:800}
 .fc-times{color:var(--muted);font-size:14px;direction:rtl}
+.fc-route{color:var(--ink);font-weight:700;direction:rtl;unicode-bidi:isolate;text-align:right}
 .fc-price{font-weight:800;color:var(--navy2)}
 .fc-note{font-size:12px;color:var(--warn);font-weight:700}
 .flight-card.sparkle{border-color:var(--gold);box-shadow:0 0 0 3px #d9a93c44,0 10px 30px #d9a93c33}
@@ -200,12 +206,20 @@ button{font-family:inherit}
 .handoff-status .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .panel .actions{display:flex;gap:8px;flex-wrap:wrap}
 .field[aria-invalid=true]{border-color:var(--warn)}
-.real-banner{flex:none;background:#fff3cd;color:#654d00;border-bottom:1px solid #e5c76b;padding:7px 12px;text-align:center;font-size:12px;font-weight:800}
-.staff-thread{display:flex;flex-direction:column;gap:9px;border-top:1px solid #cfdcf2;padding-top:10px;direction:rtl}
-.staff-messages{display:flex;flex-direction:column;gap:7px;max-height:230px;overflow:auto}
-.staff-message{max-width:86%;padding:8px 11px;border-radius:13px;background:#e9eef7;white-space:pre-wrap;word-break:break-word}
-.staff-message.mine{align-self:flex-end;background:var(--navy2);color:#fff}.staff-message.theirs{align-self:flex-start;background:#fff;border:1px solid var(--line)}
-.staff-compose{display:flex;gap:7px}.staff-compose .field{min-width:0;flex:1}.staff-compose .btn-primary{min-height:46px;padding:8px 13px}
+.staff-status-line{align-self:center;max-width:94%;padding:5px 11px;border-radius:999px;background:#e9eef7;color:var(--navy2);font-size:12px;font-weight:700;text-align:center;animation:slide .3s var(--ease) both}
+.staff-status-line.joined{background:#e5f5ec;color:#176943}.staff-status-line.failed{background:#fdeee7;color:#8a3516;border-radius:14px}
+.retry-inline{margin-inline-start:7px;border:0;border-radius:999px;background:var(--navy2);color:#fff;padding:4px 9px;font:inherit;font-size:11px;font-weight:800;cursor:pointer}
+
+/* Original result hierarchy, now inside the conversational surface. */
+.result-experience{display:flex;flex-direction:column;gap:9px;align-self:stretch;animation:slide .4s var(--ease) both}
+.result-controls{background:#fff;border:1px solid var(--line);border-radius:16px;padding:11px;display:grid;gap:9px}
+.result-controls-title{font-size:14px;color:var(--navy)}
+.result-sort{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px;font-size:13px;font-weight:700}.result-sort .field{min-height:42px;padding-block:6px}
+.result-stop-filters{display:flex;gap:6px;overflow-x:auto}.result-filter{flex:none;border:1px solid #cbd5e5;background:#f7f9fc;color:var(--navy2);border-radius:999px;min-height:38px;padding:5px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}.result-filter.active{background:var(--navy2);color:#fff;border-color:var(--navy2)}
+.result-airlines{display:flex;gap:7px;align-items:center;overflow-x:auto;padding-bottom:2px}.filter-label{font-size:12px;font-weight:800;white-space:nowrap}.airline-check{display:flex;gap:4px;align-items:center;white-space:nowrap;background:#f7f4ec;border-radius:9px;padding:5px 7px;font-size:12px}.airline-check input{accent-color:var(--navy2)}
+.result-count{font-size:12px;color:var(--muted);font-weight:700;padding-inline:4px}
+.fc-leg-group{border-top:1px solid #ece6d8;padding-top:7px;margin-top:5px;display:flex;flex-direction:column;gap:3px}.fc-leg-group:first-of-type{border-top:0}
+.fc-leg-bags{color:var(--muted)}
 
 /* polish: compact single summary card; hide quick chips while typing so suggestions get the room */
 .airport-picker.typing>.chips{display:none}

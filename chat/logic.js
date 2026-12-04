@@ -246,6 +246,45 @@
   function allDirect(results) {
     return !!(results && results.length) && results.every(function (r) { return /^(مباشر|direct|0)$/i.test(String(r.stops == null ? '' : r.stops).trim()); });
   }
+
+  // Result-view helpers deliberately keep the backend strings untouched.  The
+  // numeric value is used for ordering only; the UI always renders priceText.
+  function priceValue(result) {
+    var text = normalizeAr(result && result.priceText).replace(/[,،\s]/g, '');
+    var matches = text.match(/\d+(?:\.\d+)?/g);
+    if (!matches || !matches.length) return Infinity;
+    return Number(matches[0]);
+  }
+  function timeValue(result) {
+    var first = result && Array.isArray(result.legs) && result.legs.length ? result.legs[0] : result || {};
+    var match = /^(\d{1,2}):(\d{2})/.exec(String(first.depart || result && result.dep || ''));
+    return match ? Number(match[1]) * 60 + Number(match[2]) : Infinity;
+  }
+  function resultIsDirect(result) {
+    var legs = result && Array.isArray(result.legs) && result.legs.length ? result.legs : [result || {}];
+    return legs.every(function (leg) { return /^(مباشر|direct|0)$/i.test(String(leg.stops == null ? '' : leg.stops).trim()); });
+  }
+  function resultAirlines(results) {
+    var seen = Object.create(null), out = [];
+    (results || []).forEach(function (result) {
+      var airline = String(result && result.airline || '').trim();
+      if (airline && !seen[airline]) { seen[airline] = true; out.push(airline); }
+    });
+    return out;
+  }
+  function filterSortResults(results, view) {
+    view = view || {};
+    var airlines = Array.isArray(view.airlines) ? view.airlines : [];
+    var indexed = (results || []).map(function (result, index) { return { result: result, index: index }; });
+    indexed = indexed.filter(function (row) {
+      if (view.stops === 'direct' && !resultIsDirect(row.result)) return false;
+      if (view.stops === 'stops' && resultIsDirect(row.result)) return false;
+      return !airlines.length || airlines.indexOf(String(row.result.airline || '')) >= 0;
+    });
+    if (view.sort === 'price') indexed.sort(function (a, b) { return priceValue(a.result) - priceValue(b.result) || a.index - b.index; });
+    else if (view.sort === 'depart') indexed.sort(function (a, b) { return timeValue(a.result) - timeValue(b.result) || a.index - b.index; });
+    return indexed.map(function (row) { return row.result; });
+  }
   // The ONLY data a staff member receives on handoff: the chosen flight (if any) + the search summary. No names, phones, ID documents.
   function buildHandoffPayload(state, flight, requestId) {
     // A real result is only pointed at: the server writes the airline and price from its own copy.
@@ -352,6 +391,8 @@
   return {
     normalizeAr: normalizeAr, relativeDate: relativeDate, parseFreeText: parseFreeText,
     validatePax: validatePax, stepPax: stepPax, buildRequest: buildRequest,
-    summaryRows: summaryRows, buildHandoffPayload: buildHandoffPayload, countPhrase: countPhrase, paxPhrase: paxPhrase, allDirect: allDirect, isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
+    summaryRows: summaryRows, buildHandoffPayload: buildHandoffPayload, countPhrase: countPhrase, paxPhrase: paxPhrase, allDirect: allDirect,
+    priceValue: priceValue, timeValue: timeValue, resultIsDirect: resultIsDirect, resultAirlines: resultAirlines, filterSortResults: filterSortResults,
+    isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
   };
 });

@@ -9,8 +9,10 @@
   var dockChips = document.querySelector('.dock-chips');
   var composer = document.querySelector('.composer');
   var dock = document.querySelector('.dock');
+  var headerName = document.querySelector('.name');
+  var headerStatus = document.querySelector('.status-text');
+  var handoffButton = document.querySelector('.handoff-btn');
   var transport = Transport.create();
-  var realHandoff = transport.handoffMode === 'real';
   var state = freshState();
   var currentStep = 'greeting';
   var returnToSummary = false;
@@ -28,6 +30,15 @@
   var query = new URLSearchParams(location.search);
   var nudgeMs = Math.max(0, Number(query.get('nudge')) || 45000);
   var summarySeed = sessionSeed();
+  var staffMode = 'bot';
+  var staffAgent = '';
+  var staffStatusLine = null;
+  var staffConversationTimer = 0;
+  var staffHandoffTimer = 0;
+  var staffSeen = Object.create(null);
+  var staffLocalEchoes = Object.create(null);
+  var activeHandoffId = '';
+  var HANDOFF_SESSION_KEY = 'chatlab_active_handoff';
 
   function sessionSeed() {
     var key = 'chatlab_summary_seed', value = '';
@@ -110,6 +121,16 @@
     msg.appendChild(node('div', 'bubble', text));
     log.appendChild(msg);
     scrollLog();
+    return msg;
+  }
+
+  function addStaff(text, label) {
+    var msg = node('div', 'msg staff');
+    var bubble = node('div', 'bubble');
+    bubble.appendChild(node('span', 'staff-label', label || 'موظف مكتب الأمين'));
+    bubble.appendChild(node('span', 'txt', text));
+    msg.appendChild(bubble); log.appendChild(msg); scrollLog();
+    return msg;
   }
 
   // Answers are a visual conversation aid only.  They deliberately never enter
@@ -176,6 +197,7 @@
     var button = makeButton(option.label, 'chip', handler);
     button.dataset.emoji = option.emoji || '';
     if (option.value != null) button.dataset.value = option.value;
+    if (option.value === 'handoff' && staffMode !== 'bot') button.hidden = true;
     return button;
   }
 
@@ -729,19 +751,57 @@
   }
 
   function showResults(results) {
-    var wrap = node('div', 'results');
-    results.forEach(function (flight) {
+    var section = node('section', 'result-experience');
+    var controls = node('div', 'result-controls');
+    controls.appendChild(node('strong', 'result-controls-title', 'فلترة وترتيب النتائج'));
+    var sortLabel = node('label', 'result-sort'); sortLabel.appendChild(node('span', '', 'الترتيب'));
+    var sort = node('select', 'field');
+    [{ value: 'recommended', label: 'الترتيب الأصلي' }, { value: 'price', label: 'الأقل سعرًا' }, { value: 'depart', label: 'الأبكر إقلاعًا' }].forEach(function (option) {
+      var el = node('option', '', option.label); el.value = option.value; sort.appendChild(el);
+    });
+    sortLabel.appendChild(sort); controls.appendChild(sortLabel);
+    var stopFilters = node('div', 'result-stop-filters');
+    [{ value: 'all', label: 'كل الرحلات' }, { value: 'direct', label: 'مباشر فقط' }, { value: 'stops', label: 'بها توقف' }].forEach(function (option) {
+      var button = makeButton(option.label, 'result-filter' + (option.value === 'all' ? ' active' : ''), function () {
+        Array.prototype.forEach.call(stopFilters.children, function (b) { b.classList.toggle('active', b === button); });
+        view.stops = option.value; render();
+      });
+      button.setAttribute('aria-pressed', option.value === 'all' ? 'true' : 'false'); stopFilters.appendChild(button);
+    });
+    controls.appendChild(stopFilters);
+    var airlines = Logic.resultAirlines(results);
+    var airlineFilters = node('div', 'result-airlines');
+    if (airlines.length > 1) {
+      airlineFilters.appendChild(node('span', 'filter-label', 'شركة الطيران'));
+      airlines.forEach(function (airline) {
+        var label = node('label', 'airline-check'); var input = node('input'); input.type = 'checkbox'; input.value = airline;
+        input.addEventListener('change', function () { view.airlines = Array.prototype.filter.call(airlineFilters.querySelectorAll('input:checked'), function () { return true; }).map(function (el) { return el.value; }); render(); });
+        label.appendChild(input); label.appendChild(node('span', '', airline)); airlineFilters.appendChild(label);
+      });
+      controls.appendChild(airlineFilters);
+    }
+    section.appendChild(controls);
+    var count = node('div', 'result-count'); section.appendChild(count);
+    var wrap = node('div', 'results'); section.appendChild(wrap);
+    var view = { stops: 'all', sort: 'recommended', airlines: [] };
+    sort.addEventListener('change', function () { view.sort = sort.value; render(); });
+
+    function resultCard(flight) {
       var card = node('article', 'flight-card');
       var head = node('div', 'fc-head');
-      var shownRoute = state.tripType === 'multicity' ? state.legs.map(function (l) { return Logic.airportName(l.from) + ' ← ' + Logic.airportName(l.to); }).join(' · ') : Logic.airportName(flight.from) + ' — ' + Logic.airportName(flight.to);
-      head.appendChild(node('span', 'route-text', shownRoute));
-      head.appendChild(node('span', 'code', flight.airline + ' · ' + flight.flightNo));
+      head.appendChild(node('span', 'result-number', '✈️ الاختيار ' + (results.indexOf(flight) + 1)));
+      head.appendChild(node('span', 'code', [flight.airline, flight.flightNo].filter(Boolean).join(' · ')));
       card.appendChild(head);
       if (flight.real) {
-        head.querySelector('.code').textContent = flight.airline + ' · كود ' + flight.flightNo;
+        head.querySelector('.code').textContent = [flight.airline, flight.flightNo ? 'كود ' + flight.flightNo : ''].filter(Boolean).join(' · ');
         flight.legs.forEach(function (leg) {
-          card.appendChild(node('div', 'fc-leg', [leg.label, leg.date, leg.route].filter(Boolean).join(' · ')));
-          card.appendChild(node('div', 'fc-times', [(leg.depart || '') + ' — ' + (leg.arrive || '') + (leg.nextDay ? ' ' + leg.nextDay : ''), leg.stops, leg.baggageText].filter(Boolean).join(' · ')));
+          var group = node('div', 'fc-leg-group');
+          if (leg.label || leg.date) group.appendChild(node('div', 'fc-leg', [leg.label, leg.date].filter(Boolean).join(' · ')));
+          if (leg.route) group.appendChild(node('div', 'fc-route', leg.route));
+          var times = leg.depart || leg.arrive ? (leg.depart || '') + ' — ' + (leg.arrive || '') + (leg.nextDay ? ' ' + leg.nextDay : '') : '';
+          if (times || leg.stops) group.appendChild(node('div', 'fc-times', [times, leg.stops].filter(Boolean).join(' · ')));
+          if (leg.baggageText) group.appendChild(node('div', 'fc-bags fc-leg-bags', leg.baggageText));
+          card.appendChild(group);
         });
         if (flight.baggageText) card.appendChild(node('div', 'fc-bags', flight.baggageText));
         card.appendChild(node('div', 'fc-price', flight.priceText));
@@ -753,6 +813,12 @@
         card.appendChild(node('div', 'fc-note', flight.note));
       }
       card.appendChild(makeButton('اختار الرحلة دي', 'btn-primary pick', function () {
+        if (staffMode !== 'bot') {
+          Events.track('pick', { id: flight.id });
+          Array.prototype.forEach.call(document.querySelectorAll('.flight-card .pick'), function (b) { b.disabled = true; });
+          sendToStaff('اخترت الرحلة: ' + flight.airline + ' · ' + flight.flightNo + ' · ' + flight.priceText);
+          return;
+        }
         if (handoffActive) return;
         Events.track('pick', { id: flight.id });
         Array.prototype.forEach.call(document.querySelectorAll('.flight-card .pick'), function (b) { b.disabled = true; });
@@ -763,9 +829,16 @@
         // straight to a live human: no «booking confirmed» wording anywhere
         runHandoff(Logic.buildHandoffPayload(state, flight, newRequestId()), COPY.say('pickHandoff'));
       }));
-      wrap.appendChild(card);
-    });
-    log.appendChild(wrap);
+      return card;
+    }
+    function render() {
+      var shown = Logic.filterSortResults(results, view); wrap.textContent = '';
+      shown.forEach(function (flight) { wrap.appendChild(resultCard(flight)); });
+      count.textContent = shown.length ? ('ظاهر ' + Logic.countPhrase(shown.length) + ' من ' + Logic.countPhrase(results.length)) : 'مفيش نتائج مطابقة للفلاتر دي';
+      Array.prototype.forEach.call(stopFilters.children, function (b) { b.setAttribute('aria-pressed', b.classList.contains('active') ? 'true' : 'false'); });
+    }
+    render();
+    log.appendChild(section);
     scrollLog();
   }
 
@@ -790,157 +863,140 @@
     scrollLog();
   }
 
-  function handoffSummary() {
-    var parts = ['الخدمة: ' + ({ flight: 'طيران', umrah: 'عمرة', visa: 'تأشيرات', haramain: 'قطار الحرمين' }[state.service] || 'طلب مساعدة')];
-    if (state.tripType === 'multicity') state.legs.forEach(function (leg, i) { parts.push('الرحلة ' + (i + 1) + ': ' + Logic.airportName(leg.from) + ' — ' + Logic.airportName(leg.to) + ' · ' + Logic.prettyDate(leg.date)); });
-    else if (state.from || state.to) parts.push('المسار: ' + Logic.airportName(state.from) + ' — ' + Logic.airportName(state.to));
-    if (state.date) parts.push('السفر: ' + Logic.prettyDate(state.date) + (state.dateBack ? '، الرجوع: ' + Logic.prettyDate(state.dateBack) : ''));
-    if (state.adults != null) parts.push('المسافرون: ' + (state.adults + state.children + state.infants));
-    return parts;
-  }
-
   function openHandoff() {
+    if (staffMode !== 'bot' || handoffActive) return;
     resetSilence();
     Events.track('handoff_open', { service: state.service || 'none' });
-    addBot(COPY.say('handoffAsk'));
-    var wrap = panel('البيانات اللي هتتبعت');
-    handoffSummary().forEach(function (line) { wrap.appendChild(node('div', 'sum-row', line)); });
-    wrap.appendChild(node('div', 'demo-note', 'اللي هيتبعت للموظف هو ملخص طلبك بس.'));
-    var actions = node('div', 'actions');
-    actions.appendChild(makeButton('تأكيد', 'btn-primary', function () { confirmHandoff(wrap); }));
-    actions.appendChild(makeButton('رجوع', 'btn-primary', function () { wrap.remove(); }));
-    wrap.appendChild(actions);
-    log.appendChild(wrap);
-    scrollLog();
+    runHandoff(Logic.buildHandoffPayload(state, null, newRequestId()), { text: 'هوصّل طلبك لموظف يكمل معاك هنا.', emoji: '👤' });
   }
 
   var handoffActive = false;
   function newRequestId() { return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
 
-  function confirmHandoff(wrap) {
-    wrap.remove();
-    runHandoff(Logic.buildHandoffPayload(state, null, newRequestId()), null);
+  function storeHandoff() {
+    try { sessionStorage.setItem(HANDOFF_SESSION_KEY, JSON.stringify({ id: activeHandoffId, mode: staffMode, agent: staffAgent })); } catch (ignore) {}
+  }
+  function clearStoredHandoff() { try { sessionStorage.removeItem(HANDOFF_SESSION_KEY); } catch (ignore) {} }
+  function updateStaffUi(mode, agent) {
+    staffMode = mode; staffAgent = mode === 'bot' ? '' : (agent || staffAgent);
+    app.dataset.staffMode = mode;
+    if (mode === 'bot') { headerName.textContent = 'نور'; headerStatus.textContent = 'جاهزة أساعدك'; avatar.dataset.mood = 'idle'; }
+    else { headerName.textContent = 'فريق مكتب الأمين'; headerStatus.textContent = mode === 'joined' ? ((staffAgent || 'موظف') + ' معاك') : 'جاري توصيلك بموظف'; avatar.dataset.mood = mode === 'joined' ? 'happy' : 'think'; }
+    handoffButton.hidden = mode !== 'bot';
+    Array.prototype.forEach.call(document.querySelectorAll('.chip[data-value="handoff"]'), function (button) { button.hidden = mode !== 'bot'; });
+    composer.querySelector('input').placeholder = mode === 'bot' ? 'اكتب طلبك هنا' : 'اكتب رسالتك هنا';
+  }
+  function ensureStaffStatus(text, kind) {
+    if (!staffStatusLine || !staffStatusLine.parentNode) {
+      staffStatusLine = node('div', 'staff-status-line'); staffStatusLine.setAttribute('role', 'status'); log.appendChild(staffStatusLine);
+    }
+    staffStatusLine.className = 'staff-status-line ' + (kind || 'waiting'); staffStatusLine.textContent = text; scrollLog();
+  }
+  function endStaffMode(message) {
+    clearTimeout(staffConversationTimer); clearTimeout(staffHandoffTimer);
+    activeHandoffId = ''; handoffActive = false; clearStoredHandoff(); updateStaffUi('bot', '');
+    if (staffStatusLine) { staffStatusLine.remove(); staffStatusLine = null; }
+    if (message) addBot({ text: message, emoji: '👋' });
+  }
+  function conversationKey(item) { return String(item.id || item.channel_message_id || [item.direction, item.sender_type, item.created_at, item.text].join('|')); }
+  function renderStaffConversation(items) {
+    (items || []).forEach(function (item) {
+      var key = conversationKey(item); if (staffSeen[key] || !item.text) return; staffSeen[key] = true;
+      var sender = String(item.sender_type || '').toLowerCase();
+      if (item.direction === 'inbound' || sender === 'customer' || sender === 'user') {
+        var pending = staffLocalEchoes[item.text] || 0;
+        if (pending) { staffLocalEchoes[item.text] = pending - 1; return; }
+        addMe(String(item.text));
+      } else if (sender === 'staff' || sender === 'admin') addStaff(String(item.text), staffAgent || 'موظف مكتب الأمين');
+    });
+  }
+  function refreshStaffConversation(reschedule) {
+    if (staffMode === 'bot' || typeof transport.getConversation !== 'function') return Promise.resolve();
+    return transport.getConversation().then(function (conversation) {
+      var data = Array.isArray(conversation) ? { messages: conversation, staffMode: null } : conversation;
+      if (data.staffMode === true && staffMode === 'bot') {
+        handoffActive = true;
+        var joined = (data.messages || []).some(function (item) { return ['staff', 'admin'].indexOf(String(item.sender_type || '').toLowerCase()) >= 0; });
+        updateStaffUi(joined ? 'joined' : 'queued', joined ? 'موظف' : '');
+        ensureStaffStatus(joined ? 'موظف مكتب الأمين معاك في المحادثة' : 'طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', joined ? 'joined' : 'waiting');
+      }
+      renderStaffConversation(data.messages || []);
+      if (data.staffMode === false) endStaffMode('الموظف أنهى المحادثة، ونور رجعت تساعدك.');
+    }).catch(function () {}).then(function () {
+      if (reschedule && staffMode !== 'bot') staffConversationTimer = setTimeout(function () { refreshStaffConversation(true); }, document.hidden ? 8000 : 3000);
+    });
+  }
+  function sendToStaff(text, existingBubble) {
+    var bubble = existingBubble || addMe(text); bubble.classList.add('staff-customer'); bubble.classList.remove('send-failed');
+    var retry = bubble.querySelector('.retry-send'); if (retry) retry.remove();
+    staffLocalEchoes[text] = (staffLocalEchoes[text] || 0) + 1;
+    return transport.sendStaffMessage(text).then(function (data) {
+      if (data && data.staff_mode === false) {
+        endStaffMode('الموظف أنهى المحادثة، ونور رجعت تساعدك.');
+        if (data.reply) addBot({ text: String(data.reply), emoji: '' });
+        return;
+      }
+      return refreshStaffConversation(false).then(function () { return true; });
+    }).catch(function () {
+      staffLocalEchoes[text] = Math.max(0, (staffLocalEchoes[text] || 1) - 1); bubble.classList.add('send-failed');
+      var button = makeButton('إعادة المحاولة', 'retry-send', function () { button.disabled = true; sendToStaff(text, bubble); });
+      bubble.querySelector('.bubble').appendChild(button); scrollLog();
+      return false;
+    });
+  }
+  function monitorHandoff(id) {
+    clearTimeout(staffHandoffTimer);
+    if (!id || staffMode === 'bot') return;
+    transport.pollHandoff(id).then(function (result) {
+      if (id !== activeHandoffId || staffMode === 'bot') return;
+      if (result.state === 'failed') { endStaffMode('ماقدرناش نوصلّك بموظف دلوقتي. تقدر تجرّب تاني.'); return; }
+      if (result.state === 'ended') { endStaffMode('الموظف أنهى المحادثة، ونور رجعت تساعدك.'); return; }
+      if (result.state === 'joined') {
+        var name = result.agent && result.agent.displayName || 'موظف';
+        if (staffMode !== 'joined') Events.track('handoff_joined', { sec: Math.floor((result.elapsedMs || 0) / 1000) });
+        updateStaffUi('joined', name); ensureStaffStatus(name + ' انضم للمحادثة', 'joined'); storeHandoff();
+      } else { updateStaffUi('queued'); ensureStaffStatus('طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', 'waiting'); storeHandoff(); }
+      refreshStaffConversation(false);
+      staffHandoffTimer = setTimeout(function () { monitorHandoff(id); }, result.state === 'joined' ? 5000 : 1500);
+    }).catch(function () { staffHandoffTimer = setTimeout(function () { monitorHandoff(id); }, 4000); });
+  }
+  function restoreHandoff() {
+    if (typeof transport.getConversation !== 'function') return Promise.resolve(false);
+    var saved = null; try { saved = JSON.parse(sessionStorage.getItem(HANDOFF_SESSION_KEY) || 'null'); } catch (ignore) {}
+    if (saved && saved.id) {
+      activeHandoffId = String(saved.id); handoffActive = true; updateStaffUi(saved.mode === 'joined' ? 'joined' : 'queued', saved.agent || '');
+      ensureStaffStatus(staffMode === 'joined' ? ((staffAgent || 'موظف') + ' معاك في المحادثة') : 'طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', staffMode === 'joined' ? 'joined' : 'waiting');
+      refreshStaffConversation(true); monitorHandoff(activeHandoffId); return Promise.resolve(true);
+    }
+    // sessionStorage may have been cleared or the page may have opened in a new
+    // tab.  The server is the authority for an already-active staff takeover.
+    return transport.getConversation().then(function (conversation) {
+      var data = Array.isArray(conversation) ? { messages: conversation, staffMode: null } : conversation;
+      if (data.staffMode !== true) return false;
+      handoffActive = true;
+      var joined = (data.messages || []).some(function (item) { return ['staff', 'admin'].indexOf(String(item.sender_type || '').toLowerCase()) >= 0; });
+      updateStaffUi(joined ? 'joined' : 'queued', joined ? 'موظف' : '');
+      ensureStaffStatus(joined ? 'موظف مكتب الأمين معاك في المحادثة' : 'طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', joined ? 'joined' : 'waiting');
+      renderStaffConversation(data.messages || []);
+      staffConversationTimer = setTimeout(function () { refreshStaffConversation(true); }, 3000);
+      return true;
+    }).catch(function () { return false; });
   }
 
-  // Live-human handoff with a REAL status loop: request -> poll(queued|joined|failed). Mock in the lab (flagged), real states by contract.
+  // One thread: the handoff itself is only a compact status line.  All customer
+  // and staff messages continue in the main log and through the bottom composer.
   function runHandoff(payload, said) {
     if (handoffActive) return;
-    handoffActive = true; searchPending = false;
-    clearTimeout(nudgeTimer); nudgeShown = true;
-    Events.track('handoff_open', { service: state.service || 'none' });
-    if (said) addBot(said);
-    var box = node('div', 'handoff-status');
-    box.setAttribute('role', 'status');
-    var anim = node('div', 'hs-anim');
-    anim.setAttribute('aria-hidden', 'true');
-    ['hs-a', 'hs-line', 'hs-b'].forEach(function (c) { anim.appendChild(node('i', c)); });
-    anim.appendChild(node('i', 'hs-pulse'));
-    box.appendChild(anim);
-    var line = node('div', 'status-line', COPY.raw.handoffQueuedLines[0]);
-    var elapsed = node('div', 'elapsed', '٠ ثانية');
-    var actions = node('div', 'actions');
-    box.appendChild(line); box.appendChild(elapsed); box.appendChild(actions);
-    if (transport.mode !== 'live' && !realHandoff) box.appendChild(node('div', 'demo-note', COPY.raw.handoffDemo));
-    log.appendChild(box); scrollLog();
-    avatar.dataset.mood = 'think';
-    var timeoutMs = Math.max(1000, Number(query.get('handoffTimeout')) || 15000);
-    var done = false, timedOut = false, lineIdx = 0, startedAt = 0, pollTimer = 0;
-    function stop() { done = true; clearTimeout(pollTimer); handoffActive = false; box.classList.add('ended'); }
-    function fail() {
-      stop(); avatar.dataset.mood = 'sorry'; Events.track('handoff_done', { ok: 0 });
-      anim.hidden = true; elapsed.hidden = true;
-      var note = node('div', 'error-note', COPY.say('handoffFailed').text);
-      note.appendChild(makeButton('جرّب تاني', 'btn-primary', function () { box.remove(); runHandoff(payload, null); }));
-      box.appendChild(note); scrollLog();
-    }
-    function nobody() {
-      timedOut = true; Events.track('handoff_timeout', { ms: timeoutMs });
-      addBot(COPY.say('handoffNobody'));
-      var g = node('div', 'chips');
-      g.appendChild(makeChip({ label: 'كمّل استنى', emoji: '⏳' }, function () { answer('handoff-timeout', 'كمّل استنى'); g.remove(); timedOut = false; startedAt = Date.now() - 0; waitMs = Date.now(); }));
-      if (!realHandoff) g.appendChild(makeChip({ label: 'سيب رقمك (اختياري)', emoji: '📞' }, function () { answer('handoff-timeout', 'سيب رقمك (اختياري)'); g.remove(); offerCallback(); }));
-      g.appendChild(makeChip({ label: 'مش دلوقتي', emoji: '🙂' }, function () { answer('handoff-timeout', 'مش دلوقتي'); g.remove(); addBot(COPY.say('callbackSkip')); }));
-      log.appendChild(g); scrollLog();
-    }
-    var waitMs = Date.now();
-    function offerCallback() {
-      Events.track('callback_offered', { ok: 1 });
-      var p = panel(COPY.raw.callbackPrompt);
-      var input = node('input', 'field'); input.type = 'tel'; input.inputMode = 'tel'; input.autocomplete = 'off'; input.setAttribute('aria-label', COPY.raw.callbackPrompt); input.placeholder = '01xxxxxxxxx';
-      var row = node('div', 'actions');
-      var send = makeButton('ابعت الرقم', 'btn-primary', function () {
-        var v = input.value.replace(/\s+/g, '');
-        if (!/^\+?[0-9٠-٩]{7,15}$/.test(v)) { input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
-        send.disabled = true;
-        transport.leaveCallback(box.dataset.hid, v).then(function () {
-          p.remove(); addBot(COPY.say('callbackSaved')); Events.track('callback_left', { ok: 1 });   // the number itself is never tracked
-          if (transport.mode !== 'live' && !realHandoff) log.appendChild(node('div', 'demo-note', COPY.raw.callbackDemo)); scrollLog();
-        }).catch(function () { send.disabled = false; p.appendChild(node('div', 'error-note', 'مقدرتش أسجّل الرقم. جرّب تاني أو كمّل استنى.')); });
-      });
-      row.appendChild(send);
-      row.appendChild(makeButton('لأ شكراً', 'edit', function () { p.remove(); addBot(COPY.say('callbackSkip')); }));
-      p.appendChild(input); p.appendChild(row); if (transport.mode !== 'live' && !realHandoff) p.appendChild(node('div', 'demo-note', COPY.raw.callbackDemo));
-      log.appendChild(p); scrollLog(); try { input.focus({ preventScroll: true }); } catch (e) {}
-    }
-    function mountStaffThread() {
-      if (!realHandoff || typeof transport.getConversation !== 'function') return;
-      var thread = node('section', 'staff-thread');
-      thread.setAttribute('aria-label', 'المحادثة مع الموظف');
-      var messages = node('div', 'staff-messages');
-      var form = node('form', 'staff-compose');
-      var input = node('input', 'field'); input.type = 'text'; input.autocomplete = 'off'; input.setAttribute('aria-label', 'اكتب للموظف'); input.placeholder = 'اكتب للموظف هنا';
-      var send = makeButton('إرسال', 'btn-primary', function () {}); send.type = 'submit';
-      form.appendChild(input); form.appendChild(send); thread.appendChild(messages); thread.appendChild(form); box.appendChild(thread);
-      var seen = Object.create(null), lastActivity = Date.now(), timer = 0, stopped = false;
-      function refresh() {
-        if (stopped || Date.now() - lastActivity >= 30 * 60 * 1000) { stopped = true; clearTimeout(timer); return; }
-        transport.getConversation().then(function (items) {
-          items.forEach(function (item) {
-            var key = [item.direction, item.text, item.created_at].join('|');
-            if (seen[key]) return; seen[key] = true;
-            var row = node('div', 'staff-message ' + (item.direction === 'inbound' ? 'mine' : 'theirs'), String(item.text || ''));
-            messages.appendChild(row); lastActivity = Date.now();
-          });
-          scrollLog();
-        }).catch(function () {}).then(function () { if (!stopped) timer = setTimeout(refresh, 3000); });
-      }
-      form.addEventListener('submit', function (event) {
-        event.preventDefault(); var text = input.value.trim(); if (!text || send.disabled) return;
-        send.disabled = true;
-        transport.sendStaffMessage(text).then(function () { input.value = ''; lastActivity = Date.now(); return transport.getConversation(); })
-          .then(function (items) {
-            items.forEach(function (item) {
-              var key = [item.direction, item.text, item.created_at].join('|');
-              if (seen[key]) return; seen[key] = true;
-              messages.appendChild(node('div', 'staff-message ' + (item.direction === 'inbound' ? 'mine' : 'theirs'), String(item.text || '')));
-            }); scrollLog();
-          }).catch(function () { thread.appendChild(node('div', 'error-note', 'الرسالة موصلتش. جرّب تاني.')); })
-          .then(function () { send.disabled = false; });
-      });
-      refresh();
-    }
-    function tick(id) {
-      if (done) return;
-      transport.pollHandoff(id).then(function (r) {
-        if (done) return;
-        var secs = Math.floor(r.elapsedMs / 1000);
-        elapsed.textContent = secs.toLocaleString('ar-EG') + ' ثانية';
-        var idx = Math.floor(r.elapsedMs / 4500) % COPY.raw.handoffQueuedLines.length;
-        if (idx !== lineIdx) { lineIdx = idx; line.classList.remove('swap'); void line.offsetWidth; line.classList.add('swap'); line.textContent = COPY.raw.handoffQueuedLines[idx]; }
-        if (r.state === 'joined') {
-          stop(); box.classList.add('joined'); avatar.dataset.mood = 'happy'; Events.track('handoff_joined', { sec: secs });
-          line.textContent = ((r.agent && r.agent.displayName) || 'حد من الفريق') + ' انضم للمحادثة'; elapsed.hidden = true;
-          addBot(COPY.say('handoffJoined')); box.classList.add('sparkle'); setTimeout(function () { box.classList.remove('sparkle'); }, 1400);
-          mountStaffThread();
-          return;
-        }
-        if (r.state === 'failed') { fail(); return; }
-        if (r.notice === 'missed' && !timedOut) nobody();
-        if (!timedOut && Date.now() - waitMs > timeoutMs) nobody();
-        pollTimer = setTimeout(function () { tick(id); }, 1000);
-      }).catch(fail);
-    }
-    withTyping(transport.requestHandoff(payload)).then(function (r) { box.dataset.hid = r.id; startedAt = Date.now(); waitMs = Date.now(); tick(r.id); }).catch(fail);
+    handoffActive = true; searchPending = false; clearTimeout(nudgeTimer); nudgeShown = true;
+    Events.track('handoff_open', { service: state.service || 'none' }); if (said) addBot(said);
+    updateStaffUi('queued'); ensureStaffStatus('جاري إرسال طلبك للموظف…', 'waiting');
+    withTyping(transport.requestHandoff(payload)).then(function (result) {
+      activeHandoffId = result.id; ensureStaffStatus('طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', 'waiting'); storeHandoff();
+      refreshStaffConversation(true); monitorHandoff(activeHandoffId);
+    }).catch(function () {
+      handoffActive = false; updateStaffUi('bot'); ensureStaffStatus('تعذّر توصيل الطلب. اضغط للمحاولة مرة ثانية.', 'failed');
+      var retry = makeButton('جرّب تاني', 'retry-inline', function () { staffStatusLine.remove(); staffStatusLine = null; runHandoff(payload, null); }); staffStatusLine.appendChild(retry);
+    });
   }
 
   function handleFreeText(text) {
@@ -998,6 +1054,7 @@
     clearTimeout(nudgeTimer);
     if (nudgeShown) return;
     nudgeTimer = setTimeout(function check() {
+      if (staffMode !== 'bot') return;
       if (searchPending || typingCount) { nudgeTimer = setTimeout(check, 1000); return; }
       // a customer reading the summary / waiting for results is not "silent": never nudge there, and never stack on a fresh bot message
       if (['summary', 'search', 'results'].indexOf(currentStep) >= 0) return;
@@ -1054,9 +1111,13 @@
     var text = input.value.trim();
     if (!text) return;
     input.value = '';
-    handleFreeText(text);
+    if (staffMode !== 'bot') sendToStaff(text);
+    else handleFreeText(text);
   });
-  document.querySelector('.handoff-btn').addEventListener('click', openHandoff);
+  handoffButton.addEventListener('click', openHandoff);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && staffMode !== 'bot') { refreshStaffConversation(false); if (activeHandoffId) monitorHandoff(activeHandoffId); }
+  });
 
   function updateVisualViewport() {
     var viewport = window.visualViewport;
@@ -1072,6 +1133,8 @@
 
   buildDock();
   Events.track('open', { mode: transport.mode });
-  showGreeting(true);
-  resetSilence();
+  restoreHandoff().then(function (restored) {
+    if (!restored) showGreeting(true);
+    resetSilence();
+  });
 })();

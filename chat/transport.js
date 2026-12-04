@@ -3,15 +3,28 @@
 
   function params() { return new URLSearchParams(root.location ? root.location.search : ''); }
   function wait(ms) { return new Promise(function (resolve) { root.setTimeout(resolve, ms); }); }
+  var MOCK_SERVER_KEY = 'chatlab_mock_server';
+
+  function readMockServer() {
+    try { return JSON.parse(root.sessionStorage.getItem(MOCK_SERVER_KEY) || 'null') || {}; } catch (ignore) { return {}; }
+  }
 
   function MockTransport() {
     var query = params();
+    var saved = readMockServer();
     this.mode = 'mock';
     this.scenario = query.get('scenario') || 'ok';
     var supplied = Number(query.get('delay'));
     this.duration = Number.isFinite(supplied) && supplied >= 0 ? supplied : (this.scenario === 'slow' ? 14000 : 6000);
     this.searches = Object.create(null);
+    this.messages = Array.isArray(saved.messages) ? saved.messages : [];
+    this.staffMode = saved.staffMode === true;
+    this.handoffs = saved.handoffs || Object.create(null);
   }
+
+  MockTransport.prototype.persistServer = function () {
+    try { root.sessionStorage.setItem(MOCK_SERVER_KEY, JSON.stringify({ messages: this.messages, staffMode: this.staffMode, handoffs: this.handoffs || {} })); } catch (ignore) {}
+  };
 
   MockTransport.prototype.send = function (message) {
     return wait(400 + Math.floor(Math.random() * 401)).then(function () {
@@ -36,19 +49,25 @@
     if (this.scenario === 'error') return Promise.resolve({ state: 'error', elapsedMs: elapsed });
     if (this.scenario === 'empty') return Promise.resolve({ state: 'done', elapsedMs: elapsed, results: [] });
     var req = search.request;
+    var routes = req.tripType === 'multicity' ? req.legs : [
+      { from: req.from, to: req.to, date: req.date, label: req.tripType === 'roundtrip' ? 'رحلة الذهاب' : null },
+      { from: req.to, to: req.from, date: req.dateBack, label: 'رحلة العودة' }
+    ].filter(function (leg) { return leg.date; });
     var base = [
-      { id: 'f1', airline: 'مصر للطيران', flightNo: 'MS 661', dep: '08:10', arr: '10:20', stops: 'مباشر' },
-      { id: 'f2', airline: 'السعودية', flightNo: 'SV 304', dep: '12:35', arr: '14:45', stops: 'مباشر' },
-      { id: 'f3', airline: 'طيران ناس', flightNo: 'XY 568', dep: '18:20', arr: '22:10', stops: 'توقف واحد' }
+      { id: 'f1', airline: 'مصر للطيران', flightNo: 'W12', dep: '08:10', arr: '10:20', stops: 'مباشر', priceText: '12,450 جنيه' },
+      { id: 'f2', airline: 'السعودية', flightNo: 'W27', dep: '12:35', arr: '14:45', stops: 'مباشر', priceText: '11,900 جنيه' },
+      { id: 'f3', airline: 'طيران ناس', flightNo: 'W31', dep: '18:20', arr: '22:10', stops: 'توقف واحد', priceText: '10,750 جنيه' }
     ];
     return Promise.resolve({
       state: 'done', elapsedMs: elapsed,
       results: base.map(function (flight) {
         return Object.assign({}, flight, {
-          from: req.from, to: req.to, note: 'مثال تجريبي',
-          priceText: '[السعر يظهر هنا زي ما بيرجع من النظام]'
+          from: routes[0].from, to: routes[routes.length - 1].to, note: '', real: true, searchId: id,
+          legs: routes.map(function (route, index) { return { label: route.label || (req.tripType === 'multicity' ? 'الرحلة ' + (index + 1) : null), date: route.date, route: route.from + ' ← ' + route.to, depart: flight.dep, arrive: flight.arr, stops: flight.stops, baggageText: index ? 'الأمتعة حسب الرحلة' : null }; }),
+          baggageText: 'حقيبة 23 كجم', fareOptionsText: 'السعر شامل الضرائب', warnings: []
         });
-      })
+      }),
+      partial: this.scenario === 'partial'
     });
   };
 
@@ -67,6 +86,8 @@
       var id = 'mock-h-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
       self.handoffs = self.handoffs || Object.create(null);
       self.handoffs[id] = { started: Date.now(), mode: mode, joinAfter: joinAfter };
+      self.staffMode = true;
+      self.persistServer();
       return { id: id };
     });
   };
@@ -74,8 +95,21 @@
     var h = (this.handoffs || {})[id];
     if (!h) return Promise.reject(new Error('UNKNOWN_HANDOFF'));
     var elapsed = Date.now() - h.started;
-    if (h.mode === 'join' && elapsed >= h.joinAfter) return Promise.resolve({ state: 'joined', elapsedMs: elapsed, agent: { displayName: 'حد من الفريق' } });
+    if (h.mode === 'join' && elapsed >= h.joinAfter) {
+      if (!h.greeted) { h.greeted = true; this.messages.push({ id: 'mock-staff-' + Date.now(), direction: 'outbound', sender_type: 'staff', text: 'أهلًا بحضرتك، معاك فريق مكتب الأمين.', created_at: new Date().toISOString() }); }
+      this.persistServer();
+      return Promise.resolve({ state: 'joined', elapsedMs: elapsed, agent: { displayName: 'فريق مكتب الأمين' } });
+    }
     return Promise.resolve({ state: 'queued', elapsedMs: elapsed, agent: null });
+  };
+  MockTransport.prototype.sendStaffMessage = function (message) {
+    if (this.scenario === 'staff-send-fail') return Promise.reject(new Error('MOCK_SEND_FAILED'));
+    this.messages.push({ id: 'mock-customer-' + Date.now(), direction: 'inbound', sender_type: 'customer', text: message, created_at: new Date().toISOString() });
+    this.persistServer();
+    return wait(120).then(function () { return { ok: true, staff_mode: true, reply: '' }; });
+  };
+  MockTransport.prototype.getConversation = function () {
+    return Promise.resolve({ messages: this.messages.slice(), staffMode: this.staffMode });
   };
   MockTransport.prototype.leaveCallback = function () {
     return wait(300).then(function () { return { ok: true }; });
@@ -139,15 +173,17 @@
       .then(function (data) {
         self.pollFailures[id] = 0;
         return {
-          state: ['queued', 'joined', 'failed'].indexOf(data.state) >= 0 ? data.state : 'failed',
+          state: ['queued', 'joined', 'failed', 'ended'].indexOf(data.state) >= 0 ? data.state : 'failed',
           elapsedMs: Number(data.elapsed_ms) || 0,
           agent: data.agent && data.agent.display_name ? { displayName: String(data.agent.display_name) } : null,
           notice: data.notice || null
         };
       }).catch(function () {
         self.pollFailures[id] = (self.pollFailures[id] || 0) + 1;
-        if (self.pollFailures[id] > 5) return { state: 'failed', elapsedMs: 0, agent: null, notice: null };
-        return { state: 'queued', elapsedMs: 0, agent: null, notice: null };
+        // Losing connectivity while a phone is backgrounded is not a server-side
+        // handoff failure. Keep the takeover active and retry; only an explicit
+        // backend `failed` state may end it.
+        return { state: 'queued', elapsedMs: 0, agent: null, notice: null, offline: true };
       });
   };
   RealHandoffTransport.prototype.leaveCallback = function () { return Promise.reject(new Error('NOT_SUPPORTED_BY_BACKEND')); };
@@ -160,7 +196,7 @@
   RealHandoffTransport.prototype.getConversation = function () {
     return root.fetch(this.base + '/api/public/website-chat/conversation?visitor_id=' + encodeURIComponent(this.visitorId))
       .then(function (response) { if (!response.ok) throw new Error('HTTP_' + response.status); return response.json(); })
-      .then(function (data) { return Array.isArray(data.messages) ? data.messages : []; });
+      .then(function (data) { return { messages: Array.isArray(data.messages) ? data.messages : [], staffMode: typeof data.staff_mode === 'boolean' ? data.staff_mode : null }; });
   };
   RealHandoffTransport.prototype.handoff = RealHandoffTransport.prototype.requestHandoff;
 
