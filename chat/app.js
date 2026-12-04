@@ -125,6 +125,7 @@
   }
 
   function addStaff(text, label) {
+    if (typeof notifyHidden === 'function') notifyHidden();
     var msg = node('div', 'msg staff');
     var bubble = node('div', 'bubble');
     bubble.appendChild(node('span', 'staff-label', label || 'موظف مكتب الأمين'));
@@ -685,8 +686,7 @@
         if (result.elapsedMs > 9000 && !slowShown) showSlowActions(status);
         setTimeout(function () { poll(id, status, token); }, 1000);
       } else if (result.state === 'done') {
-        finishSearch(status, result.results || []);
-        if (result.partial) addBot({ text: 'ملحوظة: مش كل المصادر ردّت، فممكن يكون فيه رحلات تانية. الموظف يقدر يتأكدلك.', emoji: 'ℹ️' });
+        finishSearch(status, result.results || [], result.partial);
         if (transport.searchMode === 'real' && !(result.results || []).length) {
           var none = chips([{ label: 'كلّم موظف', emoji: '👤', value: 'handoff' }], function () { openHandoff(); });
           log.appendChild(none); scrollLog();
@@ -707,16 +707,19 @@
     scrollLog();
   }
 
-  function finishSearch(status, results) {
+  function finishSearch(status, results, partial) {
     searchPending = false;
     clearInterval(elapsedTimer);
     avatar.dataset.mood = 'idle';
     status.wrap.remove();
     currentStep = 'results';
     Events.track('search_done', { count: results.length });
-    if (!results.length) { addBot(COPY.say('resultsEmpty')); return; }
+    var partialNote = { text: 'ملحوظة: مش كل المصادر ردّت، فممكن يكون فيه رحلات تانية. الموظف يقدر يتأكدلك.', emoji: 'ℹ️' };
+    if (!results.length) { addBot(COPY.say('resultsEmpty')); if (partial) addBot(partialNote); return; }
+    if (partial) addBot(partialNote);
     var routeLabel = state.tripType === 'multicity' ? state.legs.map(function (l) { return Logic.airportName(l.from) + ' ← ' + Logic.airportName(l.to); }).join(' · ') : Logic.airportName(state.from) + ' ← ' + Logic.airportName(state.to);
-    addBot(COPY.say('results', { count: Logic.countPhrase(results.length), from: routeLabel, to: '', direct: Logic.allDirect(results) ? '، وكلهم مباشر' : '' }));
+    var best = Logic.firstPage(results);
+    addBot(COPY.say('results', { count: Logic.countPhrase(best), from: routeLabel, direct: Logic.allDirect(results) ? '، وكلهم مباشر' : '' }));
     showResults(results);
   }
 
@@ -750,117 +753,178 @@
     scrollLog();
   }
 
+  var activeResults = null;
+  function retireResults() { if (activeResults) { activeResults.retire(); activeResults = null; } }
+  function pickFlight(flight, card) {
+    var label = flight.airline + ' · ' + flight.flightNo;
+    var buttons = document.querySelectorAll('.flight-card .pick');
+    if (staffMode !== 'bot') {
+      Events.track('pick', { id: flight.id });
+      Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
+      sendToStaff('اخترت الرحلة: ' + label + ' · ' + flight.priceText);
+      return;
+    }
+    if (handoffActive) return;
+    Events.track('pick', { id: flight.id });
+    Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
+    if (card) { card.classList.add('sparkle'); setTimeout(function () { card.classList.remove('sparkle'); }, 1200); }
+    addMe('اخترت: ' + label + ' ✓');
+    currentStep = 'handoff';
+    // straight to a live human: no «booking confirmed» wording anywhere
+    runHandoff(Logic.buildHandoffPayload(state, flight, newRequestId()), COPY.say('pickHandoff'));
+  }
+  function scrollToBlock(el, toEnd) {
+    userScrolledAt = Date.now();                       // a deliberate jump: the delayed auto-placement must not override it
+    requestAnimationFrame(function () {
+      var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - 8;
+      if (toEnd && el.offsetHeight < log.clientHeight) top = top + el.offsetHeight + 16 - log.clientHeight;
+      log.scrollTop = Math.max(0, top);
+    });
+  }
   function showResults(results) {
-    var section = node('section', 'result-experience');
-    var controls = node('div', 'result-controls');
-    controls.appendChild(node('strong', 'result-controls-title', 'فلترة وترتيب النتائج'));
-    var sortLabel = node('label', 'result-sort'); sortLabel.appendChild(node('span', '', 'الترتيب'));
-    var sort = node('select', 'field');
-    [{ value: 'recommended', label: 'الترتيب الأصلي' }, { value: 'price', label: 'الأقل سعرًا' }, { value: 'depart', label: 'الأبكر إقلاعًا' }].forEach(function (option) {
-      var el = node('option', '', option.label); el.value = option.value; sort.appendChild(el);
+    retireResults();
+    activeResults = ResultsView.create({
+      state: JSON.parse(JSON.stringify(state)), results: results, pick: pickFlight, scrollTo: scrollToBlock,
+      menu: function () { retireResults(); state = freshState(); clearAnswers(); showGreeting(false); },
+      staff: openHandoff, mood: happy
     });
-    sortLabel.appendChild(sort); controls.appendChild(sortLabel);
-    var stopFilters = node('div', 'result-stop-filters');
-    [{ value: 'all', label: 'كل الرحلات' }, { value: 'direct', label: 'مباشر فقط' }, { value: 'stops', label: 'بها توقف' }].forEach(function (option) {
-      var button = makeButton(option.label, 'result-filter' + (option.value === 'all' ? ' active' : ''), function () {
-        Array.prototype.forEach.call(stopFilters.children, function (b) { b.classList.toggle('active', b === button); });
-        view.stops = option.value; render();
-      });
-      button.setAttribute('aria-pressed', option.value === 'all' ? 'true' : 'false'); stopFilters.appendChild(button);
-    });
-    controls.appendChild(stopFilters);
-    var airlines = Logic.resultAirlines(results);
-    var airlineFilters = node('div', 'result-airlines');
-    if (airlines.length > 1) {
-      airlineFilters.appendChild(node('span', 'filter-label', 'شركة الطيران'));
-      airlines.forEach(function (airline) {
-        var label = node('label', 'airline-check'); var input = node('input'); input.type = 'checkbox'; input.value = airline;
-        input.addEventListener('change', function () { view.airlines = Array.prototype.filter.call(airlineFilters.querySelectorAll('input:checked'), function () { return true; }).map(function (el) { return el.value; }); render(); });
-        label.appendChild(input); label.appendChild(node('span', '', airline)); airlineFilters.appendChild(label);
-      });
-      controls.appendChild(airlineFilters);
-    }
-    section.appendChild(controls);
-    var count = node('div', 'result-count'); section.appendChild(count);
-    var wrap = node('div', 'results'); section.appendChild(wrap);
-    var view = { stops: 'all', sort: 'recommended', airlines: [] };
-    sort.addEventListener('change', function () { view.sort = sort.value; render(); });
-
-    function resultCard(flight) {
-      var card = node('article', 'flight-card');
-      var head = node('div', 'fc-head');
-      head.appendChild(node('span', 'result-number', '✈️ الاختيار ' + (results.indexOf(flight) + 1)));
-      head.appendChild(node('span', 'code', [flight.airline, flight.flightNo].filter(Boolean).join(' · ')));
-      card.appendChild(head);
-      if (flight.real) {
-        head.querySelector('.code').textContent = [flight.airline, flight.flightNo ? 'كود ' + flight.flightNo : ''].filter(Boolean).join(' · ');
-        flight.legs.forEach(function (leg) {
-          var group = node('div', 'fc-leg-group');
-          if (leg.label || leg.date) group.appendChild(node('div', 'fc-leg', [leg.label, leg.date].filter(Boolean).join(' · ')));
-          if (leg.route) group.appendChild(node('div', 'fc-route', leg.route));
-          var times = leg.depart || leg.arrive ? (leg.depart || '') + ' — ' + (leg.arrive || '') + (leg.nextDay ? ' ' + leg.nextDay : '') : '';
-          if (times || leg.stops) group.appendChild(node('div', 'fc-times', [times, leg.stops].filter(Boolean).join(' · ')));
-          if (leg.baggageText) group.appendChild(node('div', 'fc-bags fc-leg-bags', leg.baggageText));
-          card.appendChild(group);
-        });
-        if (flight.baggageText) card.appendChild(node('div', 'fc-bags', flight.baggageText));
-        card.appendChild(node('div', 'fc-price', flight.priceText));
-        if (flight.fareOptionsText) card.appendChild(node('div', 'fc-bags', flight.fareOptionsText));
-        flight.warnings.forEach(function (w) { card.appendChild(node('div', 'fc-note', w)); });
-      } else {
-        card.appendChild(node('div', 'fc-times', flight.dep + ' — ' + flight.arr + ' · ' + flight.stops));
-        card.appendChild(node('div', 'fc-price', flight.priceText));
-        card.appendChild(node('div', 'fc-note', flight.note));
-      }
-      card.appendChild(makeButton('اختار الرحلة دي', 'btn-primary pick', function () {
-        if (staffMode !== 'bot') {
-          Events.track('pick', { id: flight.id });
-          Array.prototype.forEach.call(document.querySelectorAll('.flight-card .pick'), function (b) { b.disabled = true; });
-          sendToStaff('اخترت الرحلة: ' + flight.airline + ' · ' + flight.flightNo + ' · ' + flight.priceText);
-          return;
-        }
-        if (handoffActive) return;
-        Events.track('pick', { id: flight.id });
-        Array.prototype.forEach.call(document.querySelectorAll('.flight-card .pick'), function (b) { b.disabled = true; });
-        card.classList.add('sparkle');
-        setTimeout(function () { card.classList.remove('sparkle'); }, 1200);
-        addMe('اخترت: ' + flight.airline + ' · ' + flight.flightNo + ' ✓');
-        currentStep = 'handoff';
-        // straight to a live human: no «booking confirmed» wording anywhere
-        runHandoff(Logic.buildHandoffPayload(state, flight, newRequestId()), COPY.say('pickHandoff'));
-      }));
-      return card;
-    }
-    function render() {
-      var shown = Logic.filterSortResults(results, view); wrap.textContent = '';
-      shown.forEach(function (flight) { wrap.appendChild(resultCard(flight)); });
-      count.textContent = shown.length ? ('ظاهر ' + Logic.countPhrase(shown.length) + ' من ' + Logic.countPhrase(results.length)) : 'مفيش نتائج مطابقة للفلاتر دي';
-      Array.prototype.forEach.call(stopFilters.children, function (b) { b.setAttribute('aria-pressed', b.classList.contains('active') ? 'true' : 'false'); });
-    }
-    render();
-    log.appendChild(section);
-    scrollLog();
+    log.appendChild(activeResults.el);
+    scrollToBlock(activeResults.el.previousElementSibling || activeResults.el);           // read from the first card down
   }
 
   function serviceTap(service, label) {
     resetSilence();
     Events.track('service_tap', { service: service });
+    if (service === 'menu') { if (staffMode === 'bot') { retireResults(); state = freshState(); clearAnswers(); showGreeting(false); } return; }
     if (service === 'handoff') { addMe(label + ' ✓'); openHandoff(); return; }
-    clearAnswers(); state = freshState(); state.service = service; answer('service', label);
-    withTyping(transport.send({ kind: 'service', value: service })).then(function () {
-      if (service === 'flight') showStep('tripType');
-      else showStub(service);
-    }).catch(function () { addBot(COPY.say('errorFriendly')); });
+    if (service !== 'flight') { selectService(menuNumber(service), label); return; }
+    retireResults(); clearAnswers(); dropLineOptions(); state = freshState(); state.service = service; answer('service', label);
+    withTyping(transport.send({ kind: 'service', value: service })).then(function () { showStep('tripType'); }).catch(function () { addBot(COPY.say('errorFriendly')); });
   }
 
-  function showStub(service) {
-    addBot(COPY.say(service));
-    var group = chips([
-      { label: 'كلّم موظف متخصص', value: 'handoff', emoji: '👤' },
-      { label: 'رجوع للخدمات', value: 'back', emoji: '↩️' }
-    ], function (option) { answer('stub-choice', option.label); if (option.value === 'handoff') openHandoff(); else showGreeting(false); }, { label: 'اختيار الخدمة' });
-    log.appendChild(group);
-    scrollLog();
+  /* ---- every other service = the office's existing assistant (same numbers, same wording), shown in the new style ---- */
+  var SERVICE_NUMBERS = { flight: '1', visa: '2', haramain: '4', umrah: '10' };
+  var SERVICE_EMOJI = { '1': '✈️', '2': '🛂', '4': '🚄', '10': '🕋' };
+  var menuRows = Logic.parseMenu('1- ✈️ حجز / تعديل طيران\n2- 📋 تأشيرات\n3- 🇸🇦 زيارة عائلية للسعودية\n4- 🚄 قطار الحرمين\n5- 🔲 باركود تأشيرات السعودية\n6- 🔒 موافقات / خطابات ضمان\n7- 📁 تأشير / تساهيل سابقًا / إنجاز\n8- ℹ️ استفسار عام\n9- ⭕ طلب خارج القائمة\n10- 🕋 برامج العمرة');
+  var SERVICE_WORDS = { visa: 'تأشيرات', haramain: 'قطار الحرمين', umrah: 'العمرة' };
+  var botSeen = Object.create(null), botEchoes = Object.create(null), botBaseline = null, botQueue = Promise.resolve(), botTimer = 0, botPollUntil = 0;
+  function menuNumber(service) {
+    if (/^svc-\d+$/.test(service)) return service.slice(4);
+    var word = SERVICE_WORDS[service], row = word && menuRows.find(function (r) { return r.label.indexOf(word) >= 0; });
+    return row ? row.num : (SERVICE_NUMBERS[service] || service);
+  }
+  function serviceValue(row) {
+    if (row.num === '1') return 'flight';
+    var known = Object.keys(SERVICE_WORDS).find(function (k) { return row.label.indexOf(SERVICE_WORDS[k]) >= 0; });
+    return known || 'svc-' + row.num;
+  }
+  function dropLineOptions() { Array.prototype.forEach.call(log.querySelectorAll('.line-options'), function (el) { el.remove(); }); }
+  function showAssistantText(text) {
+    if (Logic.looksLikeMainMenu(text)) { state = freshState(); clearAnswers(); showGreeting(false); return; }
+    dropLineOptions();
+    var msg = node('div', 'msg bot'), bubble = node('div', 'bubble');
+    String(text).split('\n').forEach(function (raw) {
+      var line = node('div', 'chat-line'), m = /^\s*(\d{1,3}|#)\s*-\s*(.*)$/.exec(raw);
+      if (m) { line.appendChild(node('bdi', '', m[1] + '-')); line.appendChild(document.createTextNode(' ' + m[2])); } else line.textContent = raw;
+      bubble.appendChild(line);
+    });
+    msg.appendChild(bubble); log.appendChild(msg); lastBotAt = Date.now(); happy();
+    var rows = Logic.parseMenu(text);
+    if (rows.length) {
+      var box = node('div', 'line-options');
+      rows.forEach(function (row) { box.appendChild(makeChip({ label: row.num + '- ' + row.label, emoji: '👌', value: row.num }, function () { box.remove(); botSay(row.num, row.num + '- ' + row.label); })); });
+      log.appendChild(box);
+    }
+    scrollLog(); notifyHidden();
+  }
+  function readConversation() {
+    return transport.getConversation().then(function (c) { return Array.isArray(c) ? { messages: c, staffMode: null } : c; });
+  }
+  function markSeen(items) { (items || []).forEach(function (item) { var key = conversationKey(item); botSeen[key] = true; staffSeen[key] = true; }); }
+  function ensureBaseline() {
+    if (!botBaseline) botBaseline = readConversation().then(function (c) { markSeen(c.messages); return (c.messages || []).length; }).catch(function () { botBaseline = null; return 1; });   // unknown = returning, the safe direction
+    return botBaseline;
+  }
+  function enterStaffFromAssistant(conversation) {
+    if (staffMode !== 'bot') return;
+    clearTimeout(botTimer); handoffActive = true; dropLineOptions();
+    markSeen(conversation && conversation.messages);
+    updateStaffUi('queued'); ensureStaffStatus('طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', 'waiting');
+    refreshStaffConversation(true);
+  }
+  function takeNewReplies() {
+    return readConversation().then(function (c) {
+      var fresh = (c.messages || []).filter(function (item) { var key = conversationKey(item); if (botSeen[key]) return false; botSeen[key] = true; return item.text && item.direction !== 'inbound' && String(item.sender_type || '').toLowerCase() !== 'customer'; });
+      fresh.forEach(function (item) {
+        if (botEchoes[item.text]) { botEchoes[item.text] -= 1; staffSeen[conversationKey(item)] = true; return; }
+        staffSeen[conversationKey(item)] = true;
+        if (/^(staff|admin)$/.test(String(item.sender_type || '').toLowerCase())) { addStaff(String(item.text), 'موظف مكتب الأمين'); notifyHidden(); }
+        else showAssistantText(String(item.text));
+      });
+      if (c.staffMode === true) enterStaffFromAssistant(c);
+      return fresh;
+    });
+  }
+  function watchReplies() {
+    clearTimeout(botTimer); botPollUntil = Date.now() + 10 * 60000;
+    (function tick(delay) {
+      botTimer = setTimeout(function () {
+        if (staffMode !== 'bot' || currentStep !== 'bot' || Date.now() > botPollUntil) return;
+        takeNewReplies().catch(function () {}).then(function () { tick(Math.min(15000, delay + 1500)); });
+      }, delay);
+    })(3000);
+  }
+  function deliver(value) {
+    return transport.botSend(value).then(function (data) {
+      if (data && data.reply) { botEchoes[data.reply] = (botEchoes[data.reply] || 0) + 1; }
+      return data || {};
+    });
+  }
+  function assistantFailed(value) {
+    addBot({ text: 'تعذّر إرسال الرسالة دلوقتي. جرّب تاني أو كلّم موظف', emoji: '🙏' });
+    var group = chips([{ label: COPY.raw.retryLabel, emoji: '🔄', value: 'retry' }, { label: 'كلّم موظف', emoji: '👤', value: 'handoff' }], function (o) { group.remove(); if (o.value === 'retry') botSay(value, null); else openHandoff(); });
+    log.appendChild(group); scrollLog();
+  }
+  function enterAssistant() { if (currentStep !== 'bot') { retireResults(); clearAnswers(); searchPending = false; searchToken += 1; clearInterval(elapsedTimer); clearAirportPicker(); Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); }); } state.service = 'bot'; currentStep = 'bot'; }
+  function sendAssistant(value) {
+    return withTyping(deliver(value)).then(function (data) {
+      if (data.reply) showAssistantText(String(data.reply));
+      if (data.staff_mode === true) enterStaffFromAssistant(null);
+      else if (state.service === 'bot') watchReplies();
+    });
+  }
+  function botSay(value, shown) {
+    if (staffMode !== 'bot') { sendToStaff(shown || value); return; }
+    if (shown) addMe(shown);
+    enterAssistant();
+    botQueue = botQueue.then(function () { return ensureBaseline().then(function () { return sendAssistant(value); }); }).catch(function () { assistantFailed(value); });
+  }
+  /* Choosing a service: a returning visitor is first returned to the main menu and we WAIT for the assistant to confirm it. */
+  function confirmMenu(deadline) {
+    return readConversation().then(function (c) {
+      var ok = (c.messages || []).some(function (item) { return !botSeen[conversationKey(item)] && item.direction !== 'inbound' && Logic.looksLikeMainMenu(item.text); });
+      if (ok) { markSeen(c.messages); return true; }
+      if (Date.now() > deadline) return false;
+      return new Promise(function (r) { setTimeout(r, 1000); }).then(function () { return confirmMenu(deadline); });
+    });
+  }
+  function selectService(number, label) {
+    if (staffMode !== 'bot') { sendToStaff('حابب أسأل عن: ' + label); return; }
+    addMe(label + ' ✓'); dropLineOptions(); enterAssistant();
+    botQueue = botQueue.then(function () {
+      return ensureBaseline().then(function (count) {
+        if (!count) { botBaseline = Promise.resolve(1); return sendAssistant(number); }
+        return withTyping(transport.botSend('00').then(function (data) {
+          if (data && data.staff_mode === true) return 'staff';
+          if (data && Logic.looksLikeMainMenu(data.reply)) return readConversation().then(function (c) { markSeen(c.messages); return true; });
+          return confirmMenu(Date.now() + 14000);
+        })).then(function (state_) {
+          if (state_ === 'staff') { enterStaffFromAssistant(null); return; }
+          if (!state_) { addBot({ text: 'تعذّر الرجوع للقائمة الرئيسية الآن. اكتب 00 ثم اختر الخدمة، أو حاول مرة أخرى.', emoji: '🙏' }); return; }
+          return sendAssistant(number);
+        });
+      });
+    }).catch(function () { assistantFailed(number); });
   }
 
   function openHandoff() {
@@ -990,7 +1054,9 @@
     handoffActive = true; searchPending = false; clearTimeout(nudgeTimer); nudgeShown = true;
     Events.track('handoff_open', { service: state.service || 'none' }); if (said) addBot(said);
     updateStaffUi('queued'); ensureStaffStatus('جاري إرسال طلبك للموظف…', 'waiting');
-    withTyping(transport.requestHandoff(payload)).then(function (result) {
+    clearTimeout(botTimer); dropLineOptions();
+    var seenBefore = readConversation().then(function (c) { markSeen(c.messages); }).catch(function () {});
+    withTyping(seenBefore.then(function () { return transport.requestHandoff(payload); })).then(function (result) {
       activeHandoffId = result.id; ensureStaffStatus('طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', 'waiting'); storeHandoff();
       refreshStaffConversation(true); monitorHandoff(activeHandoffId);
     }).catch(function () {
@@ -1002,6 +1068,16 @@
   function handleFreeText(text) {
     resetSilence();
     addMe(text);
+    var typed = Logic.commandText(text);
+    if (activeResults && currentStep === 'results') { var run = activeResults.command(text); if (run) { run(); return; } }
+    if (typed === '#') { openHandoff(); return; }
+    if (typed === '00') { if (currentStep === 'bot') deliver('00').catch(function () {}); retireResults(); dropLineOptions(); state = freshState(); clearAnswers(); showGreeting(false); return; }
+    if (currentStep === 'bot') { dropLineOptions(); botSay(text, null); return; }
+    if (currentStep === 'greeting' && /^\d{1,2}$/.test(typed)) {
+      var row = menuRows.find(function (r) { return r.num === typed; });
+      if (row && typed === '1') { state = freshState(); state.service = 'flight'; showStep('tripType'); return; }
+      if (row) { enterAssistant(); botQueue = botQueue.then(function () { return ensureBaseline().then(function () { return sendAssistant(typed); }); }).catch(function () { assistantFailed(typed); }); return; }
+    }
     var parsed = Logic.parseFreeText(text, new Date());
     var recognized = parsed.recognized.length > 0;
     Events.track('free_text', { result: recognized ? 'parsed' : 'unparsed', count: 1 });
@@ -1010,6 +1086,7 @@
       if (edit) { Events.track('free_text', { result: 'edit_intent', count: 1 }); returnToSummary = true; showStep(edit); return; }
       if (!recognized) { summaryNoMatch(text); return; }
     }
+    if (!recognized && currentStep === 'greeting' && !Logic.isTinyText(text)) { botSay(text, null); return; }     // free questions go to the assistant, as before
     if (!recognized) {
       addBot(COPY.say(Logic.isTinyText(text) ? 'tiny' : 'didntGet'));
       showStep(currentStep === 'greeting' ? 'tripType' : currentStep, false);
@@ -1020,9 +1097,9 @@
     });
     if (parsed.service) state.service = parsed.service;
     if (currentStep === 'summary' && state.service === 'flight') { returnToSummary = false; showSummary(); return; }
+    if (parsed.service && parsed.service !== 'flight' && parsed.service !== 'handoff') { enterAssistant(); botSay(text, null); return; }
     addBot(COPY.say('understood'));
     if (parsed.service === 'handoff') { openHandoff(); return; }
-    if (parsed.service && parsed.service !== 'flight') { showStub(parsed.service); return; }
     if (!state.service && parsed.recognized.some(function (field) { return field !== 'service'; })) state.service = 'flight';
     if (state.service === 'flight') showStep(nextMissing());
     else showGreeting(false);
@@ -1057,7 +1134,7 @@
       if (staffMode !== 'bot') return;
       if (searchPending || typingCount) { nudgeTimer = setTimeout(check, 1000); return; }
       // a customer reading the summary / waiting for results is not "silent": never nudge there, and never stack on a fresh bot message
-      if (['summary', 'search', 'results'].indexOf(currentStep) >= 0) return;
+      if (['summary', 'search', 'results', 'bot'].indexOf(currentStep) >= 0) return;
       var lastEl = log.lastElementChild;
       if (lastEl && lastEl.classList.contains('msg') && lastEl.classList.contains('bot') && Date.now() - lastBotAt < 8000) { nudgeTimer = setTimeout(check, 4000); return; }
       nudgeShown = true;
@@ -1068,13 +1145,11 @@
   }
 
   function appendServiceChips(target) {
-    target.appendChild(chips([
-      { label: '✈️ طيران', value: 'flight', emoji: '✈️' },
-      { label: '🕋 عمرة', value: 'umrah', emoji: '🕋' },
-      { label: '🛂 تأشيرات', value: 'visa', emoji: '🛂' },
-      { label: '🚄 قطار الحرمين', value: 'haramain', emoji: '🚄' },
-      { label: '👤 كلّم موظف', value: 'handoff', emoji: '👤' }
-    ], function (option) { serviceTap(option.value, option.label); }));
+    var options = menuRows.map(function (row) { return { label: row.num + '- ' + row.label, value: serviceValue(row), emoji: SERVICE_EMOJI[row.num] || '👌' }; });
+    options.push({ label: '#- 👤 التواصل مع موظف', value: 'handoff', emoji: '👤' });
+    var group = chips(options, function (option) { serviceTap(option.value, option.label.replace(/^[#\d]+-\s*/, '')); });
+    group.classList.add('service-grid');
+    target.appendChild(group);
   }
 
   function showGreeting(first) {
@@ -1088,12 +1163,12 @@
   function buildDock() {
     [
       { label: '✈️ طيران', value: 'flight', emoji: '✈️' }, { label: '🕋 عمرة', value: 'umrah', emoji: '🕋' },
-      { label: '🛂 تأشيرات', value: 'visa', emoji: '🛂' }, { label: '👤 كلّم موظف', value: 'handoff', emoji: '👤' }
+      { label: '🛂 تأشيرات', value: 'visa', emoji: '🛂' }, { label: '☰ كل الخدمات', value: 'menu', emoji: '✨' }, { label: '👤 كلّم موظف', value: 'handoff', emoji: '👤' }
     ].forEach(function (option) { dockChips.appendChild(makeChip(option, function () { serviceTap(option.value, option.label); })); });
   }
 
   app.addEventListener('click', function (event) {
-    var chip = event.target.closest('button.chip');
+    var chip = event.target.closest('button.chip, button.rx-option[data-emoji]:not([data-emoji=""])');
     if (!chip) return;
     var rect = chip.getBoundingClientRect();
     var appRect = app.getBoundingClientRect();
@@ -1131,10 +1206,40 @@
   }
   window.addEventListener('resize', updateVisualViewport);
 
+  /* ---- inside the main site: close/back belongs to the page; service links arrive as messages ---- */
+  var embedded = query.get('embed') === '1' && window.parent !== window;
+  var shownToVisitor = true, lastExternal = { key: '', at: 0 };
+  function tellSite(type) { if (embedded) window.parent.postMessage({ type: type }, location.origin); }
+  function notifyHidden() { if (!shownToVisitor) tellSite('alameen-chat-unread'); }
+  if (embedded) { document.body.classList.add('embedded'); app.classList.add('embedded'); }
+  var closeButton = document.querySelector('.close-btn');
+  if (closeButton) closeButton.addEventListener('click', function () { if (embedded) tellSite('alameen-chat-close'); else location.href = '../'; });
+  function openFromSite(token, match) {
+    token = String(token || '');
+    if (!token || token === '00') return;
+    if (Date.now() - lastExternal.at < 1500 && lastExternal.key === token + match) return;
+    lastExternal = { key: token + match, at: Date.now() };
+    if (token === '#') { if (staffMode === 'bot') { addMe('👤 التواصل مع موظف ✓'); openHandoff(); } return; }
+    var row = (match && menuRows.find(function (r) { return r.label.indexOf(match) >= 0; })) || menuRows.find(function (r) { return r.num === token; });
+    var number = row ? row.num : token, label = row ? row.label : (match || token);
+    if (number === '1') { if (!(state.service === 'flight' && currentStep !== 'greeting')) serviceTap('flight', '✈️ طيران'); return; }
+    selectService(number, label);
+  }
+
   buildDock();
   Events.track('open', { mode: transport.mode });
-  restoreHandoff().then(function (restored) {
+  var ready = new Promise(function (resolve) {
+    var done = false; function finish() { if (!done) { done = true; resolve(); } }
+    transport.botMenu().then(function (text) { var rows = Logic.parseMenu(text); if (rows.length) menuRows = rows; }).catch(function () {}).then(finish);
+    setTimeout(finish, 2500);
+  }).then(restoreHandoff).then(function (restored) {
     if (!restored) showGreeting(true);
     resetSilence();
   });
+  window.addEventListener('message', function (event) {
+    if (!embedded || event.source !== window.parent || event.origin !== location.origin || !event.data) return;
+    if (event.data.type === 'alameen-chat-visibility') shownToVisitor = event.data.visible === true;
+    if (event.data.type === 'alameen-chat-open') ready.then(function () { openFromSite(event.data.token, String(event.data.match || '')); });
+  });
+  tellSite('alameen-chat-ready');
 })();

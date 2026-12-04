@@ -111,6 +111,8 @@
   MockTransport.prototype.getConversation = function () {
     return Promise.resolve({ messages: this.messages.slice(), staffMode: this.staffMode });
   };
+  MockTransport.prototype.botMenu = function () { return Promise.resolve(''); };
+  MockTransport.prototype.botSend = function (message) { return wait(120).then(function () { return { ok: true, reply: 'استلمنا: ' + message }; }); };
   MockTransport.prototype.leaveCallback = function () {
     return wait(300).then(function () { return { ok: true }; });
   };
@@ -126,11 +128,14 @@
     return 'web_' + value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 70);
   }
 
+  /* Same storage key as the previous site widget, so a returning visitor keeps the same conversation with the office. */
   function visitorId() {
-    var key = 'website_chat_visitor_id', id = '';
-    try { id = root.sessionStorage.getItem(key) || ''; } catch (ignore) {}
-    if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) id = randomVisitorId();
-    try { root.sessionStorage.setItem(key, id); } catch (ignore2) {}
+    var key = 'alameen_website_chat_visitor_id', valid = /^[A-Za-z0-9_-]{8,80}$/, id = '';
+    try { id = root.sessionStorage.getItem('website_chat_visitor_id') || ''; } catch (ignore) {}      // a conversation already open in this tab wins
+    if (!valid.test(id)) { try { id = root.localStorage.getItem(key) || ''; } catch (ignore2) {} }
+    if (!valid.test(id)) id = randomVisitorId();
+    try { root.localStorage.setItem(key, id); } catch (ignore3) {}
+    try { root.sessionStorage.setItem('website_chat_visitor_id', id); } catch (ignore4) {}
     return id;
   }
 
@@ -193,6 +198,11 @@
       body: JSON.stringify({ message: message, visitor_id: this.visitorId, page_url: root.location.href })
     }).then(function (response) { if (!response.ok) throw new Error('HTTP_' + response.status); return response.json(); });
   };
+  /* All non-flight services keep running on the office's existing assistant, through the same public endpoint as before. */
+  RealHandoffTransport.prototype.botSend = function (message) { return this.sendStaffMessage(message); };
+  RealHandoffTransport.prototype.botMenu = function () {
+    return root.fetch(this.base + '/api/public/website-chat/menu').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { return d && d.ok ? String(d.menu || '') : ''; });
+  };
   RealHandoffTransport.prototype.getConversation = function () {
     return root.fetch(this.base + '/api/public/website-chat/conversation?visitor_id=' + encodeURIComponent(this.visitorId))
       .then(function (response) { if (!response.ok) throw new Error('HTTP_' + response.status); return response.json(); })
@@ -208,7 +218,8 @@
     var multi = request.tripType === 'multicity' && request.legs;
     return { id: r.code, searchId: searchId, airline: cut(r.airline), flightNo: r.code, from: multi ? request.legs[0].from : request.from,
       to: multi ? request.legs[request.legs.length - 1].to : request.to, dep: cut(first.depart), arr: cut(first.arrive), stops: cut(first.stops),
-      priceText: cut(r.priceText), note: '', real: true, legs: legs, fareOptionsText: r.fareOptionsText || '', baggageText: r.baggageText || '', warnings: r.warnings || [] };
+      priceText: cut(r.priceText), note: '', real: true, legs: legs, fareOptionsText: r.fareOptionsText || '', baggageText: r.baggageText || '', warnings: r.warnings || [],
+      airlineCode: /^[A-Z0-9]{2,3}$/.test(r.airlineCode || '') ? r.airlineCode : '', best: r.best === true, rank: typeof r.rank === 'number' ? r.rank : undefined };
   }
   function RealSearchTransport() { RealHandoffTransport.call(this); this.mode = 'real'; this.searchMode = 'real'; this.searches = Object.create(null); }
   RealSearchTransport.prototype = Object.create(RealHandoffTransport.prototype);

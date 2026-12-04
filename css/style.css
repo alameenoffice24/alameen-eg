@@ -1043,3 +1043,11 @@ html:not(.js) .hero-video-b { display: none; }
   .chat-launcher.has-unread::before { animation: none; }
   .js .reveal, .reveal { opacity: 1 !important; transform: none !important; }
 }
+
+/* ---- website chat panel (the chat itself lives in /chat/) ---- */
+.nour-overlay{position:fixed;z-index:3000;inset-inline:0;top:0;height:100dvh;background:#f6f2e9;opacity:0;visibility:hidden;transform:translateY(28px);transition:opacity .22s,transform .28s cubic-bezier(.2,.9,.3,1.15),visibility 0s .28s}
+.nour-overlay.open{opacity:1;visibility:visible;transform:none;transition:opacity .22s,transform .28s cubic-bezier(.2,.9,.3,1.15)}
+.nour-overlay iframe{display:block;width:100%;height:100%;border:0}
+html.nour-lock,html.nour-lock body{overflow:hidden}
+@media (min-width:600px){.nour-overlay{inset-inline:auto;left:auto;right:24px;top:auto;bottom:24px;width:420px;height:min(760px,calc(100dvh - 48px));border-radius:24px;overflow:hidden;box-shadow:0 24px 80px #0007}}
+@media (prefers-reduced-motion:reduce){.nour-overlay,.nour-overlay.open{transition:none;transform:none}}

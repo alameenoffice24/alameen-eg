@@ -255,14 +255,29 @@
     if (!matches || !matches.length) return Infinity;
     return Number(matches[0]);
   }
-  function timeValue(result) {
-    var first = result && Array.isArray(result.legs) && result.legs.length ? result.legs[0] : result || {};
-    var match = /^(\d{1,2}):(\d{2})/.exec(String(first.depart || result && result.dep || ''));
-    return match ? Number(match[1]) * 60 + Number(match[2]) : Infinity;
+  /* "9:25 صباحًا" / "5:40 العصر" are the system's own labels; the Arabic period decides AM/PM. */
+  function clockMinutes(text) {
+    var t = normalizeAr(text);
+    var m = /(\d{1,2}):(\d{2})\s*(\S+)?/.exec(t);
+    if (!m) return Infinity;
+    var h = Number(m[1]), word = m[3] || '';
+    if (/ظهر|عصر|مغرب|عشاء|ليل|مساء/.test(word)) h = h % 12 + 12;
+    else if (/صباح|فجر/.test(word)) h = h % 12;
+    return h * 60 + Number(m[2]);
+  }
+  function firstLeg(result) { return result && Array.isArray(result.legs) && result.legs.length ? result.legs[0] : result || {}; }
+  function legMinutes(leg) {
+    var at = /T(\d{2}):(\d{2})/.exec(String(leg && leg.departAt || ''));
+    return at ? Number(at[1]) * 60 + Number(at[2]) : clockMinutes(leg && (leg.depart || leg.dep) || '');
+  }
+  function timeValue(result) { return legMinutes(firstLeg(result)); }
+  function departKey(result) {
+    var leg = firstLeg(result), day = String(leg.departAt || leg.date || '').slice(0, 10), mins = timeValue(result);
+    return day + ' ' + (mins === Infinity ? '9999' : String(10000 + mins));
   }
   function resultIsDirect(result) {
     var legs = result && Array.isArray(result.legs) && result.legs.length ? result.legs : [result || {}];
-    return legs.every(function (leg) { return /^(مباشر|direct|0)$/i.test(String(leg.stops == null ? '' : leg.stops).trim()); });
+    return legs.every(function (leg) { return typeof leg.isDirect === 'boolean' ? leg.isDirect : /^(مباشر|direct|0)$/i.test(String(leg.stops == null ? '' : leg.stops).trim()); });
   }
   function resultAirlines(results) {
     var seen = Object.create(null), out = [];
@@ -285,6 +300,119 @@
     else if (view.sort === 'depart') indexed.sort(function (a, b) { return timeValue(a.result) - timeValue(b.result) || a.index - b.index; });
     return indexed.map(function (row) { return row.result; });
   }
+  /* ---- The owner's ORIGINAL refine options after the results (bot menu 11-14, 21-29, 31-39, 41-49, 51+).
+     Ported from the orchestrator's filterEngine/searchFormatter: same wording, time buckets and closest-match rule. */
+  var BUCKET_ORDER = ['b31', 'b32', 'b33', 'b34', 'b35', 'b36', 'b37', 'b38', 'b39'];
+  var SUMMER_STARTS = [0, 60, 240, 360, 720, 960, 1140, 1260, 1380];
+  var WINTER_STARTS = [0, 60, 180, 300, 660, 900, 1080, 1200, 1320];
+  var SUMMER_LABELS = ['ليلاً (12:00 ← 01:00)', 'صباحاً (01:00 ← 04:00)', 'فجراً (04:00 ← 06:00)', 'صباحاً (06:00 ← 12:00)', 'ظهراً (12:00 ← 04:00)', 'عصراً (04:00 ← 07:00)', 'المغرب (07:00 ← 09:00)', 'العشاء (09:00 ← 11:00)', 'ليلاً (11:00 ← 12:00)'];
+  var WINTER_LABELS = ['ليلاً (12:00 ← 01:00)', 'صباحاً (01:00 ← 03:00)', 'فجراً (03:00 ← 05:00)', 'صباحاً (05:00 ← 11:00)', 'ظهراً (11:00 ← 03:00)', 'عصراً (03:00 ← 06:00)', 'المغرب (06:00 ← 08:00)', 'العشاء (08:00 ← 10:00)', 'ليلاً (10:00 ← 12:00)'];
+  var BUCKET_SHORT = ['الليل (بعد منتصف الليل)', 'الصبح الباكر', 'الفجر', 'الصبح', 'الظهر', 'العصر', 'المغرب', 'العشاء', 'الليل'];
+  function isSummer(month) { return !month || (month >= 5 && month <= 10); }
+  function bucketLabel(key, month) { return (isSummer(month) ? SUMMER_LABELS : WINTER_LABELS)[BUCKET_ORDER.indexOf(key)] || key; }
+  function bucketOf(mins, month) {
+    var starts = isSummer(month) ? SUMMER_STARTS : WINTER_STARTS;
+    for (var i = starts.length - 1; i >= 0; i -= 1) if (mins >= starts[i]) return BUCKET_ORDER[i];
+    return 'b31';
+  }
+  function legMonth(leg) { var m = /^\d{4}-(\d{2})/.exec(String(leg && (leg.departAt || leg.date) || '')); return m ? Number(m[1]) : null; }
+  function legBucket(result, index) {
+    var leg = result && result.legs && result.legs[index]; if (!leg) return null;
+    var mins = legMinutes(leg); return mins === Infinity ? null : bucketOf(mins, legMonth(leg));
+  }
+  function airlineKey(result) { return String(result && (result.airlineCode || result.airline) || ''); }
+  function airlineList(results) {
+    var seen = Object.create(null), out = [];
+    byRank(results).forEach(function (r) {
+      var key = airlineKey(r); if (!key) return;
+      if (!seen[key]) { seen[key] = { key: key, code: r.airlineCode || '', name: r.airline || key, count: 0 }; out.push(seen[key]); }
+      seen[key].count += 1;
+    });
+    return out;
+  }
+  function byRank(results) {
+    return (results || []).map(function (r, i) { return { r: r, k: typeof r.rank === 'number' ? r.rank : i, i: i }; })
+      .sort(function (a, b) { return a.k - b.k || a.i - b.i; }).map(function (x) { return x.r; });
+  }
+  function emptyFilters() { return { airlines: [], stops: null, outbound: null, ret: null, legs: {} }; }
+  function filtersActive(f) { return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length)); }
+  function closestMatch(list, wanted, legIndex) {
+    var scored = list.map(function (r) { var b = legBucket(r, legIndex); return { r: r, b: b || 'b39', d: b ? Math.abs(BUCKET_ORDER.indexOf(b) - BUCKET_ORDER.indexOf(wanted)) : 99 }; });
+    if (!scored.length) return { list: [], note: null };
+    var min = Math.min.apply(null, scored.map(function (s) { return s.d; }));
+    var near = scored.filter(function (s) { return s.d === min; });
+    var month = legMonth(near[0].r.legs && near[0].r.legs[legIndex]);
+    return { list: near.map(function (s) { return s.r; }), note: '⚠️ ما لقيناش رحلات في وقت ' + BUCKET_SHORT[BUCKET_ORDER.indexOf(wanted)] + '.\nأقرب وقت متاح: ' + bucketLabel(near[0].b, month) };
+  }
+  function applyFlightFilters(results, f) {
+    var list = byRank(results);
+    if (f.airlines.length) list = list.filter(function (r) { return f.airlines.indexOf(airlineKey(r)) >= 0; });
+    if (f.stops === 'direct') list = list.filter(resultIsDirect);
+    else if (f.stops === 'transit') list = list.filter(function (r) { return !resultIsDirect(r); });
+    var times = [];
+    if (f.outbound) times.push([0, f.outbound]);
+    if (f.ret) times.push([1, f.ret]);
+    Object.keys(f.legs).forEach(function (i) { times.push([Number(i), f.legs[i]]); });
+    for (var t = 0; t < times.length; t += 1) {
+      var index = times[t][0], wanted = times[t][1];
+      var matched = list.filter(function (r) { return legBucket(r, index) === wanted; });
+      if (matched.length) list = matched; else return closestMatch(list, wanted, index);
+    }
+    return { list: list, note: null };
+  }
+  /* Untouched view = the system's own order (its best options first). Any filter or sort works on ALL results. */
+  function viewResults(results, view) {
+    var f = view.filters, plain = !filtersActive(f) && view.sort === 'recommended';
+    if (plain) return { list: (results || []).slice(), note: null };
+    var out = applyFlightFilters(results, f);
+    var list = out.list.map(function (r, i) { return { r: r, i: i }; });
+    if (view.sort === 'price') list.sort(function (a, b) { return priceValue(a.r) - priceValue(b.r) || a.i - b.i; });
+    else if (view.sort === 'depart') list.sort(function (a, b) { return departKey(a.r) < departKey(b.r) ? -1 : departKey(a.r) > departKey(b.r) ? 1 : a.i - b.i; });
+    return { list: list.map(function (x) { return x.r; }), note: out.note };
+  }
+  function firstPage(results) { var best = (results || []).filter(function (r) { return r.best; }).length; return best || Math.min(5, (results || []).length); }
+  function hasMixedStops(results) { var d = (results || []).filter(resultIsDirect).length; return d > 0 && d < results.length; }
+  function flightCount(n) { return n === 1 ? 'رحلة واحدة' : n === 2 ? 'رحلتين' : n <= 10 ? n + ' رحلات' : n + ' رحلة'; }
+  function resultsHeading(state, results) {
+    var arrow = state.tripType === 'roundtrip' ? ' ↔ ' : ' ← ', lines = [], title;
+    if (state.tripType === 'multicity') {
+      title = '🔍 رحلة متعددة المدن';
+      (state.legs || []).forEach(function (l, i) { lines.push('📅 الرحلة ' + (i + 1) + ': ' + l.date); lines.push('📍 ' + airportName(l.from) + ' ← ' + airportName(l.to)); });
+    } else {
+      title = '🔍 ' + airportName(state.from) + arrow + airportName(state.to);
+      if (state.tripType === 'roundtrip') { lines.push('📅 الذهاب: ' + state.date); lines.push('📅 العودة: ' + state.dateBack); }
+      else if (state.date) lines.push('📅 يوم ' + state.date);
+    }
+    var pax = [(state.adults || 1) + ' بالغ'];
+    if (state.children > 0) pax.push(state.children + ' أطفال');
+    if (state.infants > 0) pax.push(state.infants + ' رضع');
+    lines.push(pax.join('، '));
+    var total = (results || []).length;
+    var count = total <= firstPage(results) ? 'دي كل النتايج المتاحة — ' + flightCount(total) + '.' : 'عرضنا لك أفضل الاختيارات المتاحة حاليًا.';
+    return { title: title, lines: lines, count: count };
+  }
+  function filteredHeading(f, results, month) {
+    var names = airlineList(results).filter(function (a) { return f.airlines.indexOf(a.key) >= 0; }).map(function (a) { return a.name; });
+    var times = f.outbound || f.ret || Object.keys(f.legs).length;
+    if (f.airlines.length === 1 && !f.stops && !times) return '🔍 رحلات ' + names[0] + ' من نفس البحث';
+    if (!f.airlines.length && !times && f.stops) return f.stops === 'direct' ? '🔍 الرحلات المباشرة من نفس البحث' : '🔍 رحلات الترانزيت من نفس البحث';
+    var parts = [];
+    if (names.length) parts.push('✈️ ' + names.join('، '));
+    if (f.stops) parts.push(f.stops === 'direct' ? '🟢 مباشر بس' : '🔵 ترانزيت بس');
+    if (f.outbound) parts.push('🕘 ذهاب: ' + bucketLabel(f.outbound, month));
+    if (f.ret) parts.push('🕘 عودة: ' + bucketLabel(f.ret, month));
+    Object.keys(f.legs).forEach(function (i) { parts.push('🕘 رحلة ' + (Number(i) + 1) + ': ' + bucketLabel(f.legs[i], month)); });
+    return '🔍 نتايج مفلترة' + (parts.length ? ' — ' + parts.join(' | ') : '');
+  }
+  function commandText(value) { return normalizeAr(String(value || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); })).replace(/\s+/g, ''); }
+  /* "اختار رقم الخدمة" rows of the live menu: [{num, label}] */
+  function parseMenu(text) {
+    var rows = [];
+    String(text || '').split('\n').forEach(function (line) { var m = /^\s*(\d{1,3})\s*-\s*(.+?)\s*$/.exec(line); if (m && m[1] !== '99') rows.push({ num: m[1], label: m[2] }); });
+    return rows;
+  }
+  function looksLikeMainMenu(text) { var t = String(text || ''); return t.indexOf('اختار رقم الخدمة') >= 0 || (t.indexOf('99-') >= 0 && t.indexOf('#-') >= 0); }
+
   // The ONLY data a staff member receives on handoff: the chosen flight (if any) + the search summary. No names, phones, ID documents.
   function buildHandoffPayload(state, flight, requestId) {
     // A real result is only pointed at: the server writes the airline and price from its own copy.
@@ -393,6 +521,10 @@
     validatePax: validatePax, stepPax: stepPax, buildRequest: buildRequest,
     summaryRows: summaryRows, buildHandoffPayload: buildHandoffPayload, countPhrase: countPhrase, paxPhrase: paxPhrase, allDirect: allDirect,
     priceValue: priceValue, timeValue: timeValue, resultIsDirect: resultIsDirect, resultAirlines: resultAirlines, filterSortResults: filterSortResults,
+    clockMinutes: clockMinutes, BUCKET_ORDER: BUCKET_ORDER, bucketLabel: bucketLabel, bucketOf: bucketOf, legBucket: legBucket, legMonth: legMonth,
+    airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
+    viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
+    flightCount: flightCount, commandText: commandText, parseMenu: parseMenu, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
   };
 });
