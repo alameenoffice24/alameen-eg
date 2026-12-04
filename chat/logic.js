@@ -1,0 +1,357 @@
+(function (root, factory) {
+  var airports = root && root.AIRPORTS;
+  if (typeof module === 'object' && module.exports) {
+    airports = require('./airports.js');
+    module.exports = factory(airports);
+  } else {
+    root.Logic = factory(airports || []);
+  }
+})(typeof window !== 'undefined' ? window : globalThis, function (AIRPORTS) {
+  'use strict';
+
+  function normalizeAr(value) {
+    return String(value == null ? '' : value)
+      .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+      .replace(/\u0640/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه')
+      .replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); })
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function localDate(now, days) {
+    var d = new Date(now == null ? Date.now() : now);
+    d = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    d.setDate(d.getDate() + days);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function relativeDate(label, now) {
+    var text = normalizeAr(label);
+    var days = null;
+    if (/^(النهارده|اليوم)$/.test(text)) days = 0;
+    else if (/^(بكره|غدا)$/.test(text)) days = 1;
+    else if (/^(الاسبوع الجاي|بعد اسبوع)$/.test(text)) days = 7;
+    else if (text === 'بعد اسبوعين') days = 14;
+    else if (/^(الشهر الجاي|بعد شهر)$/.test(text)) days = 30;
+    return days == null ? null : localDate(now, days);
+  }
+
+
+  /* ---- real-date helpers (customer taps an actual date). "today" is Africa/Cairo, never the browser zone. ---- */
+  function cairoToday(now) {
+    var parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(now == null ? Date.now() : now));
+    var o = {}; parts.forEach(function (p) { o[p.type] = p.value; });
+    return o.year + '-' + o.month + '-' + o.day;
+  }
+  function addDaysISO(iso, n) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + n));
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+  function dayLabel(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return '';
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12));
+    try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(d).replace('،', ''); } catch (e) { return iso; }
+  }
+  // Period keys -> first candidate day. Departure: soon(+1) week(+7) twoweeks(+14) nextmonth(1st of next calendar month).
+  // Return (relative to the chosen departure): r3 r7 r14 r30. Never earlier than minISO.
+  function periodStart(key, todayISO, baseISO) {
+    var start = null;
+    if (key === 'soon') start = addDaysISO(todayISO, 1);
+    else if (key === 'week') start = addDaysISO(todayISO, 7);
+    else if (key === 'twoweeks') start = addDaysISO(todayISO, 14);
+    else if (key === 'nextmonth') {
+      var y = +todayISO.slice(0, 4), mo = +todayISO.slice(5, 7);
+      y = mo === 12 ? y + 1 : y; mo = mo === 12 ? 1 : mo + 1;
+      start = y + '-' + String(mo).padStart(2, '0') + '-01';
+    } else if (/^r\d+$/.test(key) && baseISO) start = addDaysISO(baseISO, +key.slice(1));
+    return start;
+  }
+  function daysFrom(startISO, count, minISO) {
+    var out = [], d = startISO;
+    if (!startISO) return out;
+    if (minISO && d < minISO) d = minISO;
+    for (var i = 0; i < count; i += 1) out.push(addDaysISO(d, i));
+    return out;
+  }
+  // The ONE place that turns the internal ISO date into what the backend flow gets. UNVERIFIED which text format the
+  // live n8n flow accepts: default 'iso'; release must confirm (see RELEASE-PLAN.md) and set CHAT_CONFIG.dateFormat.
+  function formatDateForBackend(iso, fmt) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return '';
+    if (fmt === 'dmy') return m[3] + '/' + m[2] + '/' + m[1];
+    return iso;
+  }
+
+  var aliasRows = [];
+  AIRPORTS.forEach(function (airport) {
+    [airport.code, airport.ar].concat(airport.aliases || []).forEach(function (alias) {
+      aliasRows.push({ code: airport.code, alias: normalizeAr(alias) });
+    });
+  });
+  aliasRows.sort(function (a, b) { return b.alias.length - a.alias.length; });
+
+  function airportHits(text) {
+    var hits = [];
+    aliasRows.forEach(function (row) {
+      var pos = text.indexOf(row.alias);
+      if (pos < 0 || hits.some(function (hit) { return hit.code === row.code; })) return;
+      hits.push({ code: row.code, pos: pos, length: row.alias.length });
+    });
+    return hits.sort(function (a, b) { return a.pos - b.pos || b.length - a.length; });
+  }
+
+  function parseCount(text) {
+    var edge = '(?:^|\\s)', end = '(?=\\s|$)';
+    var wordCounts = [
+      [new RegExp(edge + '(?:تلاته|ثلاثه|3)' + end), 3], [new RegExp(edge + '(?:فردين|اتنين|اثنين|2)' + end), 2],
+      [new RegExp(edge + '(?:فرد|واحد|1)' + end), 1], [new RegExp(edge + '(?:اربعه|4)' + end), 4], [new RegExp(edge + '(?:خمسه|5)' + end), 5],
+      [new RegExp(edge + '(?:سته|6)' + end), 6], [new RegExp(edge + '(?:سبعه|7)' + end), 7], [new RegExp(edge + '(?:تمانيه|ثمانيه|8)' + end), 8], [new RegExp(edge + '(?:تسعه|9)' + end), 9]
+    ];
+    for (var i = 0; i < wordCounts.length; i += 1) {
+      if (wordCounts[i][0].test(text)) return wordCounts[i][1];
+    }
+    var m = text.match(/(?:^|\s)([1-9])\s*(?:اشخاص|افراد|مسافر)/);
+    return m ? Number(m[1]) : null;
+  }
+
+  function parseFreeText(value, now) {
+    var text = normalizeAr(value);
+    var out = { service: null, from: null, to: null, tripType: null, date: null, adults: null, children: null, infants: null, cabin: null, recognized: [] };
+    function set(key, val) { if (val != null) { out[key] = val; if (out.recognized.indexOf(key) < 0) out.recognized.push(key); } }
+
+    if (/خدمه عملاء|موظف|كلمني|كلم/.test(text)) set('service', 'handoff');
+    else if (/عمره/.test(text)) set('service', 'umrah');
+    else if (/تاشيره|فيزا/.test(text)) set('service', 'visa');
+    else if (/قطار|حرمين/.test(text)) set('service', 'haramain');
+    else if (/طيران|تذكره|رحله/.test(text)) set('service', 'flight');
+
+    if (/ذهاب وعوده|رايح جاي/.test(text)) set('tripType', 'roundtrip');
+    else if (/ذهاب بس|اتجاه واحد/.test(text)) set('tripType', 'oneway');
+
+    var hits = airportHits(text);
+    if (hits.length >= 2) { set('from', hits[0].code); set('to', hits[1].code); }
+    else if (hits.length === 1) {
+      var before = text.slice(Math.max(0, hits[0].pos - 5), hits[0].pos);
+      if (/من\s*$/.test(before)) set('from', hits[0].code);
+      else if (/(الي|الى|ل)\s*$/.test(before)) set('to', hits[0].code);
+    }
+
+    var dateLabels = ['بعد اسبوعين', 'الاسبوع الجاي', 'الشهر الجاي', 'النهارده', 'بكره', 'بعد اسبوع', 'بعد شهر'];
+    for (var i = 0; i < dateLabels.length; i += 1) {
+      if (text.indexOf(dateLabels[i]) >= 0) { set('date', relativeDate(dateLabels[i], now)); break; }
+    }
+
+    var count = parseCount(text);
+    if (count != null && /اشخاص|افراد|مسافر|فرد|اتنين|اثنين|تلاته|ثلاثه|(?:^|\s)[1-9](?=\s|$)/.test(text)) set('adults', count);
+    if (/رجال اعمال|بيزنس/.test(text)) set('cabin', 'business');
+    else if (/اقتصادي/.test(text)) set('cabin', 'economy');
+    return out;
+  }
+
+  function numberOr(value, fallback) {
+    var n = Number(value);
+    return Number.isFinite(n) ? Math.trunc(n) : fallback;
+  }
+
+  function prettyDate(iso) {
+    if (!iso) return '—';
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso); if (!m) return iso;
+    var d = new Date(+m[1], +m[2] - 1, +m[3]);
+    try { return new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }).format(d).replace('،', ''); } catch (e) { return iso; }
+  }
+
+  var DEFAULT_FROM = ['CAI', 'HBE', 'SSH', 'HRG', 'LXR', 'JED', 'MED', 'RUH', 'DMM', 'DXB', 'AUH', 'KWI', 'DOH'];
+  var DEFAULT_TO = ['JED', 'MED', 'RUH', 'DMM', 'DXB', 'AUH', 'KWI', 'DOH', 'IST', 'AMM', 'MCT', 'BAH'];
+  function airportByCode(code) { return AIRPORTS.find(function (a) { return a.code === code; }); }
+  function uniqueCodes(codes) {
+    var seen = Object.create(null);
+    return codes.filter(function (code) { if (!airportByCode(code) || seen[code]) return false; seen[code] = true; return true; });
+  }
+  function sameCityCodes(code) {
+    var selected = airportByCode(code); if (!selected) return [];
+    if (selected.city) return AIRPORTS.filter(function (a) { return a.city === selected.city; }).map(function (a) { return a.code; });
+    return [code];
+  }
+  /* Smart airport order. Query ranking is independent from the default shortlist, so every airport remains searchable. */
+  function suggestAirports(options) {
+    options = options || {};
+    var role = options.role === 'to' ? 'to' : 'from';
+    var chosen = options.chosen || {}, legs = options.legs || [], index = Number(options.legIndex) || 0;
+    var opposite = role === 'from' ? chosen.to : chosen.from;
+    var group;
+    if (index >= 1 && role === 'from' && legs[index - 1] && legs[index - 1].to) group = sameCityCodes(legs[index - 1].to);
+    else if (index >= 1 && role === 'to' && legs[0] && legs[0].from) group = sameCityCodes(legs[0].from);
+    else if (role === 'to' && chosen.from && sameCityCodes('CAI').indexOf(chosen.from) < 0) group = ['CAI', 'SPX', 'HBE'];
+    else group = role === 'from' ? DEFAULT_FROM.slice() : DEFAULT_TO.slice();
+    var recent = uniqueCodes((options.recent || []).slice(-5).reverse());
+    var promoted = recent.filter(function (code) { return group.indexOf(code) >= 0; });
+    var ordered = uniqueCodes(promoted.concat(group, role === 'from' ? DEFAULT_FROM : DEFAULT_TO, AIRPORTS.map(function (a) { return a.code; })))
+      .filter(function (code) { return code !== opposite; });
+    var query = normalizeAr(options.query || '').toLowerCase();
+    if (!query) return ordered.map(airportByCode);
+    function rank(a) {
+      var code = a.code.toLowerCase(), name = normalizeAr(a.ar).toLowerCase();
+      var aliases = (a.aliases || []).map(function (v) { return normalizeAr(v).toLowerCase(); });
+      if (code === query) return 0;
+      if (code.indexOf(query) === 0) return 1;
+      if (name.indexOf(query) === 0 || aliases.some(function (v) { return v.indexOf(query) === 0; })) return 2;
+      if (name.indexOf(query) >= 0 || aliases.some(function (v) { return v.indexOf(query) >= 0; })) return 3;
+      return 99;
+    }
+    return ordered.map(airportByCode).filter(function (a) { return rank(a) < 99; })
+      .sort(function (a, b) { return rank(a) - rank(b) || ordered.indexOf(a.code) - ordered.indexOf(b.code); });
+  }
+
+  var SUMMARY_LINES = [
+    'تمام يا فندم، رحلتك كده 👇', 'حلو، دي رحلتك زي ما فهمتها 👇',
+    'جميل، بصّة أخيرة على رحلتك 👇', 'تمام، راجع تفاصيل رحلتك كده 👇',
+    'كده الصورة كاملة، دي تفاصيل رحلتك 👇', 'قبل ما نبدأ، رحلتك بالشكل ده 👇'
+  ];
+  function summaryOneLiner(seed) {
+    var text = String(seed == null ? '' : seed), hash = 0;
+    for (var i = 0; i < text.length; i += 1) hash = ((hash * 31) + text.charCodeAt(i)) >>> 0;
+    return SUMMARY_LINES[hash % SUMMARY_LINES.length];
+  }
+
+  // 1-2 letter / symbol-only messages ("ام", "؟", "ok") get a light nudge instead of an "I did not understand" error.
+  function isTinyText(text) {
+    var t = normalizeAr(String(text || '')).replace(/[\s.,!?؟،:;\-_*#]+/g, '');
+    return t.length <= 2;
+  }
+  // Edit intents at the summary step: "غيّر التاريخ", "عدل الوجهة", "الركاب". Returns the step to jump to, or null.
+  function editIntent(text) {
+    var t = normalizeAr(String(text || ''));
+    if (!/(غير|عدل|بدل|تعديل|تغيير)/.test(t)) return null;
+    if (/(تاريخ|ميعاد|موعد|السفر|الذهاب)/.test(t) && !/(رجوع|عوده|العوده)/.test(t)) return 'date';
+    if (/(رجوع|عوده)/.test(t)) return 'dateBack';
+    if (/(وجهه|الوجهه|مطار الوصول|الى|رايح)/.test(t)) return 'to';
+    if (/(مطار|من|مغادره|طالع)/.test(t)) return 'from';
+    if (/(ركاب|مسافر|عدد|شخص|اشخاص)/.test(t)) return 'pax';
+    if (/(درجه|الدرجه|اقتصادي|بيزنس)/.test(t)) return 'cabin';
+    return null;
+  }
+
+  function countPhrase(n) {
+    if (n === 1) return 'اختيار واحد'; if (n === 2) return 'اختيارين';
+    return n + (n <= 10 ? ' اختيارات' : ' اختيار');
+  }
+  function paxPhrase(s) {
+    var n = (s.adults || 0) + (s.children || 0) + (s.infants || 0);
+    return n === 1 ? 'مسافر واحد' : (n === 2 ? 'مسافرين' : n + (n <= 10 ? ' مسافرين' : ' مسافر'));
+  }
+  // True only if EVERY returned option says it is direct (data-driven, never assumed).
+  function allDirect(results) {
+    return !!(results && results.length) && results.every(function (r) { return /^(مباشر|direct|0)$/i.test(String(r.stops == null ? '' : r.stops).trim()); });
+  }
+  // The ONLY data a staff member receives on handoff: the chosen flight (if any) + the search summary. No names, phones, ID documents.
+  function buildHandoffPayload(state, flight, requestId) {
+    // A real result is only pointed at: the server writes the airline and price from its own copy.
+    var f = flight && flight.real ? { search_id: flight.searchId, result_code: flight.flightNo } : flight ? { id: flight.id, airline: flight.airline, flightNo: flight.flightNo, from: flight.from, to: flight.to, dep: flight.dep, arr: flight.arr, stops: flight.stops, priceText: flight.priceText } : null;
+    var multiLegs = state && state.tripType === 'multicity' && Array.isArray(state.legs) ? state.legs : [];
+    var pax = validatePax(state || {});
+    var hasSummary = !!(state && pax.valid && ['economy', 'business'].indexOf(state.cabin) >= 0 && (
+      (state.tripType === 'multicity' && multiLegs.length >= 2 && multiLegs.length <= 6 && multiLegs.every(function (leg, i) { return leg && leg.from && leg.to && leg.date && (!i || leg.date >= multiLegs[i - 1].date); })) ||
+      (['oneway', 'roundtrip'].indexOf(state.tripType) >= 0 && state.from && state.to && state.date && (state.tripType !== 'roundtrip' || state.dateBack))
+    ));
+    var summary = null;
+    if (hasSummary) {
+      summary = { tripType: state.tripType, from: state.from, to: state.to, date: state.date, dateBack: state.tripType === 'roundtrip' ? (state.dateBack || null) : null,
+        passengers: { adults: state.adults || 0, children: state.children || 0, infants: state.infants || 0 }, cabin: state.cabin || null };
+      if (state.tripType === 'multicity') {
+        summary.legs = (state.legs || []).slice(0, 6).map(function (leg) { return { from: leg.from, to: leg.to, date: leg.date }; });
+        if (summary.legs.length) { summary.from = summary.legs[0].from; summary.to = summary.legs[summary.legs.length - 1].to; summary.date = summary.legs[0].date; }
+      }
+    }
+    return {
+      request_id: requestId, source: 'website-chat', service: state.service || null,
+      chosen_flight: f,
+      summary: summary
+    };
+  }
+
+  function validatePax(pax) {
+    var adults = numberOr(pax && pax.adults, 0);
+    var children = numberOr(pax && pax.children, 0);
+    var infants = numberOr(pax && pax.infants, 0);
+    var errors = [];
+    if (adults < 1 || adults > 9) errors.push('adults');
+    if (children < 0 || children > 8) errors.push('children');
+    if (infants < 0 || infants > adults) errors.push('infants');
+    if (adults + children > 9) errors.push('total');
+    return { valid: errors.length === 0, errors: errors };
+  }
+
+  function stepPax(pax, field, delta) {
+    var next = {
+      adults: numberOr(pax && pax.adults, 1),
+      children: numberOr(pax && pax.children, 0),
+      infants: numberOr(pax && pax.infants, 0)
+    };
+    if (['adults', 'children', 'infants'].indexOf(field) < 0) return next;
+    next[field] += delta < 0 ? -1 : 1;
+    next.adults = Math.max(1, Math.min(9, next.adults));
+    next.children = Math.max(0, Math.min(8, next.children));
+    if (next.adults + next.children > 9) {
+      if (field === 'adults') next.adults = 9 - next.children;
+      else next.children = 9 - next.adults;
+    }
+    next.infants = Math.max(0, Math.min(next.adults, next.infants));
+    return next;
+  }
+
+  function airportName(code) {
+    var airport = AIRPORTS.find(function (item) { return item.code === code; });
+    return airport ? airport.ar : (code || '—');
+  }
+
+  function buildRequest(state) {
+    var request = {
+      service: state.service || 'flight', from: state.from || null, to: state.to || null,
+      tripType: state.tripType || null, date: state.date || null,
+      dateBack: state.tripType === 'roundtrip' ? (state.dateBack || null) : null,
+      adults: numberOr(state.adults, 1), children: numberOr(state.children, 0), infants: numberOr(state.infants, 0),
+      cabin: state.cabin || null
+    };
+    if (state.tripType === 'multicity') request.legs = (state.legs || []).map(function (leg) { return { from: leg.from, to: leg.to, date: leg.date }; });
+    return request;
+  }
+
+  function summaryRows(state) {
+    if (state.tripType === 'multicity') {
+      var multi = [{ key: 'tripType', label: 'نوع الرحلة', value: 'وجهات متعددة', step: 'tripType' }];
+      (state.legs || []).forEach(function (leg, i) {
+        multi.push({ key: 'leg' + i, label: 'الرحلة ' + (i + 1), value: airportName(leg.from) + ' ← ' + airportName(leg.to) + ' · ' + prettyDate(leg.date), step: 'multiLeg', legIndex: i });
+      });
+      multi.push({ key: 'pax', label: '👨‍👩‍👧 المسافرون', value: paxPhrase(state), step: 'pax' });
+      multi.push({ key: 'cabin', label: '💺 الدرجة', value: state.cabin === 'business' ? 'رجال أعمال' : 'اقتصادي', step: 'cabin' });
+      return multi;
+    }
+    var rows = [
+      { key: 'tripType', label: 'نوع الرحلة', value: state.tripType === 'roundtrip' ? 'ذهاب وعودة' : 'ذهاب بس', step: 'tripType' },
+      { key: 'from', label: 'من', value: airportName(state.from), step: 'from' },
+      { key: 'to', label: 'إلى', value: airportName(state.to), step: 'to' },
+      { key: 'date', label: 'السفر', value: prettyDate(state.date), step: 'date' }
+    ];
+    if (state.tripType === 'roundtrip') rows.push({ key: 'dateBack', label: 'الرجوع', value: prettyDate(state.dateBack), step: 'dateBack' });
+    rows.push({ key: 'pax', label: '👨‍👩‍👧 المسافرون', value: paxPhrase(state), step: 'pax' });
+    rows.push({ key: 'cabin', label: '💺 الدرجة', value: state.cabin === 'business' ? 'رجال أعمال' : 'اقتصادي', step: 'cabin' });
+    return rows;
+  }
+
+  function toLegacyInput(kind, payload) {
+    if (kind === 'text') return String(payload == null ? '' : payload);
+    if (kind === 'handoff') return '#';
+    var map = { flight: '1', visa: '2', haramain: '4', handoff: '#' };
+    return map[payload] || null;
+    // Only the welcome-menu mapping above is verified. Later legacy flight prompts are NOT verified.
+  }
+
+  return {
+    normalizeAr: normalizeAr, relativeDate: relativeDate, parseFreeText: parseFreeText,
+    validatePax: validatePax, stepPax: stepPax, buildRequest: buildRequest,
+    summaryRows: summaryRows, buildHandoffPayload: buildHandoffPayload, countPhrase: countPhrase, paxPhrase: paxPhrase, allDirect: allDirect, isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
+  };
+});
