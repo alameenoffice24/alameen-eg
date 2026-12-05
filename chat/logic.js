@@ -51,24 +51,44 @@
     var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + n));
     return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
   }
+  // Calendar-month offsets keep the same day when possible and clamp at month end.
+  // Examples: Jan 31 + 1 month => Feb 28/29; Mar 31 + 1 month => Apr 30.
+  function addMonthsClamped(iso, months) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m) return null;
+    var wanted = (+m[1] * 12) + (+m[2] - 1) + Number(months || 0);
+    var year = Math.floor(wanted / 12), month = ((wanted % 12) + 12) % 12;
+    var last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    var day = Math.min(+m[3], last);
+    return year + '-' + String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+  }
   function dayLabel(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return '';
     var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12));
     try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(d).replace('،', ''); } catch (e) { return iso; }
   }
-  // Period keys -> first candidate day. Departure: soon(+1) week(+7) twoweeks(+14) nextmonth(1st of next calendar month).
-  // Return (relative to the chosen departure): r3 r7 r14 r30. Never earlier than minISO.
+  // Period keys -> the exact marked day. Month keys are calendar months, not 30-day approximations.
+  // Departure keys are relative to Cairo today; return keys are relative to the chosen departure.
   function periodStart(key, todayISO, baseISO) {
     var start = null;
     if (key === 'soon') start = addDaysISO(todayISO, 1);
     else if (key === 'week') start = addDaysISO(todayISO, 7);
     else if (key === 'twoweeks') start = addDaysISO(todayISO, 14);
-    else if (key === 'nextmonth') {
-      var y = +todayISO.slice(0, 4), mo = +todayISO.slice(5, 7);
-      y = mo === 12 ? y + 1 : y; mo = mo === 12 ? 1 : mo + 1;
-      start = y + '-' + String(mo).padStart(2, '0') + '-01';
-    } else if (/^r\d+$/.test(key) && baseISO) start = addDaysISO(baseISO, +key.slice(1));
+    else if (key === 'month1' || key === 'nextmonth') start = addMonthsClamped(todayISO, 1);
+    else if (key === 'month2') start = addMonthsClamped(todayISO, 2);
+    else if (key === 'month3') start = addMonthsClamped(todayISO, 3);
+    else if (/^r(\d+)m$/.test(key) && baseISO) start = addMonthsClamped(baseISO, +key.match(/^r(\d+)m$/)[1]);
+    else if (/^r\d+$/.test(key) && baseISO) start = addDaysISO(baseISO, +key.slice(1));
     return start;
+  }
+  function dateLandmarks(baseISO) {
+    return [
+      { iso: addDaysISO(baseISO, 7), short: 'أسبوع', label: 'بعد أسبوع بالظبط' },
+      { iso: addDaysISO(baseISO, 14), short: 'أسبوعين', label: 'بعد أسبوعين بالظبط' },
+      { iso: addMonthsClamped(baseISO, 1), short: 'شهر', label: 'بعد شهر بالظبط' },
+      { iso: addMonthsClamped(baseISO, 2), short: 'شهرين', label: 'بعد شهرين بالظبط' },
+      { iso: addMonthsClamped(baseISO, 3), short: '٣ شهور', label: 'بعد ٣ شهور بالظبط' }
+    ];
   }
   function daysFrom(startISO, count, minISO) {
     var out = [], d = startISO;
@@ -147,7 +167,7 @@
     var count = parseCount(text);
     if (count != null && /اشخاص|افراد|مسافر|فرد|اتنين|اثنين|تلاته|ثلاثه|(?:^|\s)[1-9](?=\s|$)/.test(text)) set('adults', count);
     if (/رجال اعمال|بيزنس/.test(text)) set('cabin', 'business');
-    else if (/اقتصادي/.test(text)) set('cabin', 'economy');
+    else if (/اقتصادي|سياحيه/.test(text)) set('cabin', 'economy');
     return out;
   }
 
@@ -230,7 +250,7 @@
     if (/(وجهه|الوجهه|مطار الوصول|الى|رايح)/.test(t)) return 'to';
     if (/(مطار|من|مغادره|طالع)/.test(t)) return 'from';
     if (/(ركاب|مسافر|عدد|شخص|اشخاص)/.test(t)) return 'pax';
-    if (/(درجه|الدرجه|اقتصادي|بيزنس)/.test(t)) return 'cabin';
+    if (/(درجه|الدرجه|اقتصادي|سياحيه|بيزنس)/.test(t)) return 'cabin';
     return null;
   }
 
@@ -493,7 +513,7 @@
         multi.push({ key: 'leg' + i, label: 'الرحلة ' + (i + 1), value: airportName(leg.from) + ' ← ' + airportName(leg.to) + ' · ' + prettyDate(leg.date), step: 'multiLeg', legIndex: i });
       });
       multi.push({ key: 'pax', label: '👨‍👩‍👧 المسافرون', value: paxPhrase(state), step: 'pax' });
-      multi.push({ key: 'cabin', label: '💺 الدرجة', value: state.cabin === 'business' ? 'رجال أعمال' : 'اقتصادي', step: 'cabin' });
+      multi.push({ key: 'cabin', label: '💺 الدرجة', value: state.cabin === 'business' ? 'رجال أعمال' : 'سياحية', step: 'cabin' });
       return multi;
     }
     var rows = [
@@ -504,7 +524,7 @@
     ];
     if (state.tripType === 'roundtrip') rows.push({ key: 'dateBack', label: 'الرجوع', value: prettyDate(state.dateBack), step: 'dateBack' });
     rows.push({ key: 'pax', label: '👨‍👩‍👧 المسافرون', value: paxPhrase(state), step: 'pax' });
-    rows.push({ key: 'cabin', label: '💺 الدرجة', value: state.cabin === 'business' ? 'رجال أعمال' : 'اقتصادي', step: 'cabin' });
+    rows.push({ key: 'cabin', label: '💺 الدرجة', value: state.cabin === 'business' ? 'رجال أعمال' : 'سياحية', step: 'cabin' });
     return rows;
   }
 
@@ -525,6 +545,6 @@
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
     flightCount: flightCount, commandText: commandText, parseMenu: parseMenu, looksLikeMainMenu: looksLikeMainMenu,
-    isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
+    isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped, dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
   };
 });

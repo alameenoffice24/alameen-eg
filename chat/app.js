@@ -4,9 +4,9 @@
   var STEP_LIST = ['greeting', 'tripType', 'from', 'to', 'date', 'dateBack', 'multiLeg', 'pax', 'cabin', 'summary', 'search', 'results'];
   var app = document.querySelector('.app');
   var log = document.querySelector('.log');
-  ['wheel', 'touchmove', 'keydown'].forEach(function (ev) { log.addEventListener(ev, function () { userScrolledAt = Date.now(); }, { passive: true }); });
   var avatar = document.querySelector('.avatar');
   var dockChips = document.querySelector('.dock-chips');
+  var quickAccess = document.querySelector('.quick-access');
   var composer = document.querySelector('.composer');
   var dock = document.querySelector('.dock');
   var headerName = document.querySelector('.name');
@@ -22,6 +22,11 @@
   var nudgeTimer = 0;
   var summaryCard = null;
   var userScrolledAt = 0;
+  var userScrollSequence = 0;
+  var dateAlignToken = 0;
+  var resultsScrollLocked = false;
+  var lockedResultsTop = 0;
+  var restoringResultsScroll = false;
   var lastBotAt = 0;
   var nudgeShown = false;
   var searchToken = 0;
@@ -82,18 +87,77 @@
     return item;
   }
 
+  function lockResultsScroll() {
+    userScrolledAt = Date.now();
+    userScrollSequence += 1;
+    if (currentStep !== 'results') return;
+    resultsScrollLocked = true;
+    lockedResultsTop = log.scrollTop;
+    app.classList.add('results-browsing');
+  }
+  ['wheel', 'touchstart', 'touchmove', 'pointerdown'].forEach(function (ev) { log.addEventListener(ev, lockResultsScroll, { passive: true }); });
+  log.addEventListener('keydown', function (event) {
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].indexOf(event.key) >= 0) lockResultsScroll();
+  });
+  log.addEventListener('scroll', function (event) {
+    if (currentStep === 'results' && event.isTrusted && !restoringResultsScroll) {
+      resultsScrollLocked = true; lockedResultsTop = log.scrollTop; userScrolledAt = Date.now(); app.classList.add('results-browsing');
+    }
+  }, { passive: true });
+
+  function preserveResultsScroll() {
+    if (!resultsScrollLocked || currentStep !== 'results') return;
+    restoringResultsScroll = true;
+    log.scrollTop = lockedResultsTop;
+    requestAnimationFrame(function () { log.scrollTop = lockedResultsTop; restoringResultsScroll = false; });
+  }
+  var resultsResizeObserver = window.ResizeObserver ? new ResizeObserver(function () { preserveResultsScroll(); }) : null;
+  if (resultsResizeObserver) resultsResizeObserver.observe(log);
+  log.addEventListener('load', preserveResultsScroll, true);
+
   // Show the newest thing properly: if the newest block is taller than the viewport, show its TOP (so it is read from the start),
   // otherwise the bottom. Re-run once after the entrance animation settles unless the customer scrolled by hand meanwhile.
   function placeLog() {
+    if (resultsScrollLocked && currentStep === 'results') return;
     var last = log.lastElementChild;
     while (last && (last.classList.contains('typing') && !last.previousElementSibling)) last = last.previousElementSibling;
     if (last && last.offsetHeight > log.clientHeight - 24) log.scrollTop = Math.max(0, last.offsetTop - log.offsetTop - 8);
     else log.scrollTop = log.scrollHeight;
   }
   function scrollLog() {
+    if (resultsScrollLocked && currentStep === 'results') return;
     requestAnimationFrame(placeLog);
     var t0 = Date.now();
     setTimeout(function () { if (userScrolledAt < t0) placeLog(); }, 480);
+  }
+
+  function clearDateAlignment() {
+    dateAlignToken += 1;
+    Array.prototype.forEach.call(log.querySelectorAll('.date-scroll-tail'), function (tail) { tail.remove(); });
+  }
+
+  // A date grid sits near the end of the thread, so the browser normally cannot scroll it all
+  // the way to the log's top. Add only the missing scroll range while the picker is open, then
+  // repeat after the entrance animation. A real user gesture cancels the delayed placement.
+  function alignOpenedDates(grid, wrap) {
+    clearDateAlignment();
+    var token = dateAlignToken;
+    var gesture = userScrollSequence;
+    var tail = node('div', 'date-scroll-tail');
+    tail.setAttribute('aria-hidden', 'true');
+    wrap.insertAdjacentElement('afterend', tail);
+    function align() {
+      if (token !== dateAlignToken || gesture !== userScrollSequence || !grid.isConnected || grid.hidden) return;
+      requestAnimationFrame(function () {
+        if (token !== dateAlignToken || gesture !== userScrollSequence || !grid.isConnected || grid.hidden) return;
+        var top = grid.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - 8;
+        var missing = Math.ceil(top + log.clientHeight - log.scrollHeight);
+        if (missing > 0) tail.style.height = (tail.offsetHeight + missing) + 'px';
+        log.scrollTop = Math.max(0, top);
+      });
+    }
+    align();
+    setTimeout(align, 700);
   }
 
   function happy() {
@@ -148,7 +212,7 @@
   }
   function dropAnswer(key) { Array.prototype.forEach.call(log.querySelectorAll('.msg.me[data-answer-key="' + key + '"]'), function (el) { el.remove(); }); }
   function dropAnswers(prefix) { Array.prototype.forEach.call(log.querySelectorAll('.msg.me[data-answer-key]'), function (el) { if (el.dataset.answerKey.indexOf(prefix) === 0) el.remove(); }); }
-  function clearAnswers() { Array.prototype.forEach.call(log.querySelectorAll('[data-answer-key]'), function (el) { el.removeAttribute('data-answer-key'); }); Array.prototype.forEach.call(log.querySelectorAll('[data-choice-key],[data-step]'), function (el) { el.removeAttribute('data-choice-key'); el.removeAttribute('data-step'); }); }
+  function clearAnswers() { clearDateAlignment(); Array.prototype.forEach.call(log.querySelectorAll('[data-answer-key]'), function (el) { el.removeAttribute('data-answer-key'); }); Array.prototype.forEach.call(log.querySelectorAll('[data-choice-key],[data-step]'), function (el) { el.removeAttribute('data-choice-key'); el.removeAttribute('data-step'); }); }
   function dropPanel(step) { Array.prototype.forEach.call(log.querySelectorAll('.panel[data-step="' + step + '"]'), function (el) { el.remove(); }); }
   function airportLabel(code) { return Logic.airportName(code); }
   function paxLabel() { return 'المسافرون: ' + Logic.paxPhrase(state); }
@@ -167,7 +231,8 @@
     typingCount += 1;
     if (document.querySelector('.typing')) return;
     var typing = node('div', 'typing');
-    typing.setAttribute('aria-label', 'بيكتب');
+    typing.setAttribute('aria-label', 'نور بتكتب');
+    typing.appendChild(node('span', 'typing-label', 'نور بتكتب…'));
     typing.appendChild(node('span'));
     typing.appendChild(node('span'));
     typing.appendChild(node('span'));
@@ -360,7 +425,7 @@
     box.appendChild(input);
     wrap.appendChild(quick);
     wrap.appendChild(box);
-    dock.insertBefore(wrap, dockChips);
+    dock.insertBefore(wrap, quickAccess);
 
     function renderSuggestions() {
       list.replaceChildren();
@@ -480,18 +545,23 @@
 
   function showDate(kind, withPrompt, hintKey) {
     if (withPrompt) addBot(COPY.say(kind));
+    clearDateAlignment();
     var isBack = kind === 'dateBack';
     dropPanel(kind);
     var wrap = panel(isBack ? 'تاريخ الرجوع' : 'تاريخ السفر'); wrap.dataset.step = kind;
     var todayISO = Logic.cairoToday(Date.now());
     var minISO = isBack ? state.date : todayISO;          // never offer a past date / a return before departure
+    var landmarkBase = isBack ? state.date : todayISO;
+    var landmarks = Logic.dateLandmarks(landmarkBase);
     var box = node('div', 'date-box');
     var options = isBack ? [
       { label: 'بعد 3 أيام', key: 'r3', emoji: '📅' }, { label: 'بعد أسبوع', key: 'r7', emoji: '📅' },
-      { label: 'بعد أسبوعين', key: 'r14', emoji: '📅' }, { label: 'بعد شهر', key: 'r30', emoji: '📅' }
+      { label: 'بعد أسبوعين', key: 'r14', emoji: '📅' }, { label: 'بعد شهر', key: 'r1m', emoji: '📅' },
+      { label: 'بعد شهرين', key: 'r2m', emoji: '📅' }, { label: 'بعد 3 شهور', key: 'r3m', emoji: '📅' }
     ] : [
       { label: 'الأيام الجاية', key: 'soon', emoji: '📅' }, { label: 'الأسبوع الجاي', key: 'week', emoji: '📅' },
-      { label: 'بعد أسبوعين', key: 'twoweeks', emoji: '📅' }, { label: 'الشهر الجاي', key: 'nextmonth', emoji: '📅' }
+      { label: 'بعد أسبوعين', key: 'twoweeks', emoji: '📅' }, { label: 'بعد شهر', key: 'month1', emoji: '📅' },
+      { label: 'بعد شهرين', key: 'month2', emoji: '📅' }, { label: 'بعد 3 شهور', key: 'month3', emoji: '📅' }
     ];
     var periods = node('div', 'chips period-chips');
     periods.setAttribute('role', 'group'); periods.setAttribute('aria-label', isBack ? 'فترة الرجوع' : 'فترة السفر');
@@ -507,7 +577,12 @@
           Array.prototype.forEach.call(grid.querySelectorAll('.chip'), function (c) { c.classList.remove('selected'); c.setAttribute('aria-pressed', 'false'); });
           b.classList.add('selected'); b.setAttribute('aria-pressed', 'true'); accept(iso);
         });
+        var mark = landmarks.find(function (item) { return item.iso === iso; });
+        b.textContent = '';
+        b.appendChild(node('span', 'day-name', Logic.dayLabel(iso)));
+        if (mark) { b.appendChild(node('span', 'date-badge', '◆ ' + mark.short)); b.classList.add('landmark'); b.setAttribute('aria-label', Logic.dayLabel(iso) + ' — ' + mark.label); }
         b.classList.add('day'); b.setAttribute('data-iso', iso); b.setAttribute('aria-label', Logic.dayLabel(iso)); b.setAttribute('aria-pressed', state[kind] === iso ? 'true' : 'false');
+        if (mark) b.setAttribute('aria-label', Logic.dayLabel(iso) + ' — ' + mark.label);
         if (state[kind] === iso) b.classList.add('selected');
         grid.appendChild(b);
       });
@@ -524,11 +599,11 @@
       startISO = s < minISO ? minISO : s; shown = 0;
       grid.textContent = ''; grid.hidden = false;
       grid.setAttribute('aria-label', 'تواريخ ' + option.label);
-      appendDays(7); scrollLog(); resetSilence();
+      appendDays(7); alignOpenedDates(grid, wrap); resetSilence();
     }
     options.forEach(function (option) { var pb = makeChip(option, function () { openPeriod(option, pb); }); pb.setAttribute('aria-pressed', 'false'); periods.appendChild(pb); });
     var cal = node('details', 'calendar');
-    var sum = node('summary', '', '🗓️ تقويم كامل'); cal.appendChild(sum);
+    var sum = node('summary', '', '🗓️ تاريخ معين'); cal.appendChild(sum);
     var input = node('input', 'field');
     input.type = 'date'; input.min = minISO; input.value = state[kind] || '';
     input.setAttribute('aria-label', isBack ? 'اختيار تاريخ الرجوع من التقويم' : 'اختيار تاريخ السفر من التقويم');
@@ -538,6 +613,7 @@
     input.addEventListener('change', function () { accept(input.value); });
     function accept(value) {
       if (!value || value < minISO) return;
+      clearDateAlignment();
       state[kind] = value;
       answer(kind, (isBack ? 'تاريخ الرجوع: ' : 'تاريخ السفر: ') + Logic.prettyDate(value));
       if (kind === 'date' && state.dateBack && state.dateBack < value) { state.dateBack = null; dropAnswer('dateBack'); }
@@ -545,7 +621,7 @@
       completeStep(kind, kind === 'date' && state.tripType === 'roundtrip' ? 'dateBack' : 'pax');
     }
     if (hintKey) { var idx = options.map(function (o) { return o.key; }).indexOf(hintKey); if (idx >= 0) openPeriod(options[idx], periods.querySelectorAll('.chip')[idx]); }
-    scrollLog();
+    if (!hintKey) scrollLog();
   }
 
   function showPax(withPrompt) {
@@ -579,11 +655,28 @@
 
   function showCabin(withPrompt) {
     if (withPrompt) addBot(COPY.say('cabin'));
-    log.appendChild(chips([
-      { label: 'اقتصادي', value: 'economy', emoji: '💺' },
-      { label: 'رجال أعمال', value: 'business', emoji: '💼' }
-    ], function (option) { state.cabin = option.value; answer('cabin', 'الدرجة: ' + option.label); completeStep('cabin', 'summary'); }, { key: 'cabin', label: 'درجة السفر', value: state.cabin }));
+    var group = chips([
+      { label: 'سياحية', value: 'economy', emoji: '✈️' },
+      { label: 'رجال أعمال', value: 'business', emoji: '✨' }
+    ], function (option) { state.cabin = option.value; answer('cabin', 'الدرجة: ' + option.label); completeStep('cabin', 'summary'); }, { key: 'cabin', label: 'درجة السفر', value: state.cabin });
+    group.classList.add('cabin-options');
+    Array.prototype.forEach.call(group.querySelectorAll('.chip'), function (button, index) {
+      var label = button.textContent; button.textContent = '';
+      var art = node('span', 'cabin-art ' + (index ? 'business' : 'tourist'));
+      art.innerHTML = '<svg viewBox="0 0 96 52" aria-hidden="true"><path class="ca-window" d="M4 5h88v42H4z"/><path class="ca-sky" d="M8 9h80v22H8z"/><circle class="ca-sun" cx="75" cy="17" r="5"/><path class="ca-seat" d="M25 17c5 0 8 3 8 8v7h21v12H21V25c0-5 1-8 4-8z"/><path class="ca-wing" d="M57 20l27 6-2 5-28-2z"/><path class="ca-spark" d="M69 7v7M65.5 10.5h7"/></svg>';
+      button.appendChild(art); button.appendChild(node('strong', 'cabin-name', label));
+      button.appendChild(node('small', 'cabin-note', index ? 'مساحة وراحة إضافية' : 'اختيار مريح ومرن'));
+    });
+    log.appendChild(group);
     scrollLog();
+  }
+
+  function searchButton(handler) {
+    var button = makeButton('', 'btn-primary start-search', handler);
+    var art = node('span', 'search-art');
+    art.innerHTML = '<svg viewBox="0 0 58 32" aria-hidden="true"><path class="sa-orbit" d="M4 25C17 3 40 3 54 24"/><path class="sa-plane" d="M35 4l5 3-6 7 13 7-3 3-16-4-7 7-3-2 4-8-9-6 2-3 12 3z"/><circle class="sa-dot" cx="6" cy="25" r="2.5"/></svg>';
+    button.appendChild(art); button.appendChild(node('span', '', 'ابدأ البحث'));
+    return button;
   }
 
   function showSummary() {
@@ -610,14 +703,16 @@
       var line = node('div', 'sum-row');
       line.appendChild(node('span', 'k', row.label));
       line.appendChild(node('span', 'v', row.value));
-      line.appendChild(makeButton('غيّر', 'edit', function () {
+      var edit = makeButton('✎', 'edit', function () {
         Events.track('summary_edit', { step: row.step });
         returnToSummary = true;
         if (row.step === 'multiLeg' && row.legIndex != null) showMultiAirport(row.legIndex, 'from', true); else showStep(row.step);
-      }));
+      });
+      edit.setAttribute('aria-label', 'غيّر ' + row.label.replace(/^[^\w\u0600-\u06ff]+/, ''));
+      edit.title = 'تعديل'; line.appendChild(edit);
       wrap.appendChild(line);
     });
-    var start = makeButton('ابدأ البحث', 'btn-primary', function () {
+    var start = searchButton(function () {
       if (searchPending) return;
       start.disabled = true;
       beginSearch(start);
@@ -633,7 +728,7 @@
     if (state.tripType === 'roundtrip' && state.dateBack) when += ' ورجوع يوم ' + Logic.dayLabel(state.dateBack);
     var from = Logic.airportName(state.from), to = Logic.airportName(state.to);
     if (state.tripType === 'multicity') { from = state.legs.map(function (l) { return Logic.airportName(l.from) + ' ← ' + Logic.airportName(l.to); }).join(' · '); to = ''; }
-    return { from: from, to: to, when: when, pax: Logic.paxPhrase(state), cabin: state.cabin === 'business' ? 'رجال أعمال' : 'اقتصادي' };
+    return { from: from, to: to, when: when, pax: Logic.paxPhrase(state), cabin: state.cabin === 'business' ? 'رجال أعمال' : 'سياحية' };
   }
 
   function beginSearch(startButton) {
@@ -787,7 +882,10 @@
   }
 
   var activeResults = null;
-  function retireResults() { if (activeResults) { activeResults.retire(); activeResults = null; } }
+  function retireResults() {
+    if (activeResults) { if (resultsResizeObserver) resultsResizeObserver.unobserve(activeResults.el); activeResults.retire(); activeResults = null; }
+    app.classList.remove('results-mode', 'results-browsing'); resultsScrollLocked = false; lockedResultsTop = 0;
+  }
   function pickFlight(flight, card) {
     var label = flight.airline + ' · ' + flight.flightNo;
     var buttons = document.querySelectorAll('.flight-card .pick');
@@ -806,23 +904,32 @@
     // straight to a live human: no «booking confirmed» wording anywhere
     runHandoff(Logic.buildHandoffPayload(state, flight, newRequestId()), COPY.say('pickHandoff'));
   }
-  function scrollToBlock(el, toEnd) {
+  function scrollToBlock(el, toEnd, topGap) {
+    if (resultsScrollLocked && currentStep === 'results') return;
     userScrolledAt = Date.now();                       // a deliberate jump: the delayed auto-placement must not override it
     requestAnimationFrame(function () {
-      var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - 8;
+      var gap = topGap == null ? 8 : topGap;
+      var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - gap;
       if (toEnd && el.offsetHeight < log.clientHeight) top = top + el.offsetHeight + 16 - log.clientHeight;
       log.scrollTop = Math.max(0, top);
     });
   }
   function showResults(results) {
     retireResults();
+    currentStep = 'results';
     activeResults = ResultsView.create({
       state: JSON.parse(JSON.stringify(state)), results: results, pick: pickFlight, scrollTo: scrollToBlock,
+      preserveScroll: function (change) {
+        var top = log.scrollTop; change();
+        if (resultsScrollLocked) { lockedResultsTop = top; preserveResultsScroll(); }
+      },
       menu: function () { retireResults(); state = freshState(); clearAnswers(); showGreeting(false); },
       staff: openHandoff, mood: happy
     });
     log.appendChild(activeResults.el);
-    scrollToBlock(activeResults.el.previousElementSibling || activeResults.el);           // read from the first card down
+    app.classList.add('results-mode');
+    if (resultsResizeObserver) resultsResizeObserver.observe(activeResults.el);
+    scrollToBlock(activeResults.initial || activeResults.el.querySelector('.results') || activeResults.el, false, 1); // compact controls + four complete cards are visible immediately
   }
 
   /* «كل الخدمات»: leaves whatever step is open (picker, running search, results) and always shows something. */

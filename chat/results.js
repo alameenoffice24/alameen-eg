@@ -78,16 +78,23 @@
     head.appendChild(logo(flight.airlineCode, flight.airline));
     var airline = node('strong', 'fc-airline'); airline.appendChild(node('bdi', '', flight.airline)); head.appendChild(airline);
     head.appendChild(node('bdi', 'code', flight.flightNo));
+    var price = node('div', 'fc-price'); price.appendChild(node('span', 'fc-money', '💰')); price.appendChild(node('bdi', '', flight.priceText)); head.appendChild(price);
     el.appendChild(head);
     var legs = flight.legs || [];
-    // One-way: the leg line and the card line are the same string; print it once.
-    var repeated = legs.length === 1 && legs[0].baggageText && legs[0].baggageText === flight.baggageText;
-    legs.forEach(function (leg) { el.appendChild(legBlock(leg, repeated)); });
-    if (flight.baggageText) el.appendChild(node('div', 'fc-bags fc-card-bags', flight.baggageText));
-    if (flight.fareOptionsText) el.appendChild(node('div', 'fc-bags fc-fares', flight.fareOptionsText));
-    (flight.warnings || []).forEach(function (w) { el.appendChild(node('div', 'fc-note', w)); });
+    if (legs[0]) el.appendChild(legBlock(legs[0], true));
+    var hasDetails = legs.length > 1 || flight.baggageText || flight.fareOptionsText || (flight.warnings || []).length || (legs[0] && legs[0].baggageText);
+    if (hasDetails) {
+      var details = node('details', 'fc-details');
+      var summaryText = legs.length > 1 ? (legs.length + ' اتجاهات · الأمتعة والتفاصيل') : (flight.baggageText || legs[0] && legs[0].baggageText || 'تفاصيل الرحلة');
+      details.appendChild(node('summary', 'fc-meta', summaryText));
+      legs.slice(1).forEach(function (leg) { details.appendChild(legBlock(leg, true)); });
+      if (flight.baggageText) details.appendChild(node('div', 'fc-bags fc-card-bags', flight.baggageText));
+      else if (legs[0] && legs[0].baggageText) details.appendChild(node('div', 'fc-bags fc-card-bags', legs[0].baggageText));
+      if (flight.fareOptionsText) details.appendChild(node('div', 'fc-bags fc-fares', flight.fareOptionsText));
+      (flight.warnings || []).forEach(function (w) { details.appendChild(node('div', 'fc-note', w)); });
+      el.appendChild(details);
+    }
     var foot = node('div', 'fc-foot');
-    var price = node('div', 'fc-price'); price.appendChild(node('span', 'fc-money', '💰')); price.appendChild(node('bdi', '', flight.priceText)); foot.appendChild(price);
     var choose = button('btn-primary pick', function () { pick(flight, el); }); choose.textContent = 'اختار الرحلة'; foot.appendChild(choose);
     el.appendChild(foot);
     return el;
@@ -100,9 +107,9 @@
     var trip = state.tripType;
     var view = { filters: Logic.emptyFilters(), sort: 'recommended', shown: Logic.firstPage(results), panel: 'menu', airlinePage: 0, leg: 0, combined: false, back: null };
     var section = node('section', 'result-experience');
-    var head = node('div', 'rx-head'), note = node('div', 'rx-note'), list = node('div', 'results'), more = button('rx-more', function () { view.shown += PAGE; renderList(); });
+    var head = node('div', 'rx-head'), note = node('div', 'rx-note'), quick = node('div', 'rx-quickbar'), list = node('div', 'results'), more = button('rx-more', function () { view.shown += PAGE; renderList(); });
     var count = node('div', 'result-count'), menu = node('div', 'rx-menu');
-    [head, note, count, list, more, menu].forEach(function (el) { section.appendChild(el); });
+    [head, note, count, quick, list, more, menu].forEach(function (el) { section.appendChild(el); });
     count.setAttribute('role', 'status');
 
     function dirty() { return Logic.filtersActive(view.filters) || view.sort !== 'recommended'; }
@@ -126,9 +133,19 @@
       count.textContent = out.list.length ? 'ظاهر ' + seen + ' من ' + Logic.flightCount(out.list.length) : 'ما لقيناش رحلات بالفلتر ده.';
       more.hidden = left <= 0; more.textContent = '➕ عرض ' + Math.min(PAGE, left) + ' كمان (باقي ' + left + ')';
     }
-    function render() { renderHead(); renderList(); renderMenu(); }
+    function renderQuickbar() {
+      quick.textContent = '';
+      var jump = button('rx-quick-filter', function () { menu.scrollIntoView({ block: 'end', behavior: 'smooth' }); });
+      jump.textContent = '⚙️ فلترة'; quick.appendChild(jump);
+      [['recommended', 'الأصلي'], ['price', 'الأقل سعرًا'], ['depart', 'الأبكر']].forEach(function (s) {
+        var b = button('rx-sort' + (view.sort === s[0] ? ' on' : ''), function () { view.sort = s[0]; changed(); });
+        b.textContent = s[1]; b.dataset.sort = s[0]; b.setAttribute('aria-pressed', view.sort === s[0] ? 'true' : 'false'); quick.appendChild(b);
+      });
+    }
+    function render() { renderHead(); renderList(); renderQuickbar(); renderMenu(); }
     function changed() {
-      view.shown = dirty() ? PAGE : Logic.firstPage(results); view.panel = 'menu'; render();
+      view.shown = dirty() ? PAGE : Logic.firstPage(results); view.panel = 'menu';
+      if (opts.preserveScroll) opts.preserveScroll(render); else render();
       head.classList.remove('pop'); void head.offsetWidth; head.classList.add('pop');
       if (opts.mood) opts.mood();
       opts.scrollTo(section);
@@ -214,12 +231,6 @@
       built.items.forEach(function (i, n) { var b = option(i[0], i[1], i[2], i[3], i[4]); b.style.animationDelay = Math.min(n * 45, 360) + 'ms'; grid.appendChild(b); });
       menu.appendChild(grid);
       if (view.panel === 'menu') {
-        var sorts = node('div', 'rx-sorts'); sorts.appendChild(node('span', 'filter-label', 'الترتيب:'));
-        [['recommended', 'الأصلي'], ['price', 'الأقل سعرًا'], ['depart', 'الأبكر إقلاعًا']].forEach(function (s) {
-          var b = button('rx-sort' + (view.sort === s[0] ? ' on' : ''), function () { view.sort = s[0]; changed(); });
-          b.textContent = s[1]; b.dataset.sort = s[0]; b.setAttribute('aria-pressed', view.sort === s[0] ? 'true' : 'false'); sorts.appendChild(b);
-        });
-        menu.appendChild(sorts);
         var codes = Logic.viewResults(results, view).list.slice(0, 2).map(function (r) { return r.flightNo; });
         if (codes.length) menu.appendChild(node('div', 'rx-hint', 'ابعت كود الرحلة اللي اخترتها — مثلاً: ' + codes.join(' أو ')));
       }
@@ -237,7 +248,7 @@
       return hit ? hit[2] : null;
     }
     render();
-    return { el: section, command: command, retire: function () { menu.hidden = true; head.querySelector('.rx-tools').hidden = true; } };
+    return { el: section, initial: quick, command: command, retire: function () { menu.hidden = true; quick.hidden = true; head.querySelector('.rx-tools').hidden = true; } };
   }
 
   root.ResultsView = { create: create, card: card, logoCode: logoCode };

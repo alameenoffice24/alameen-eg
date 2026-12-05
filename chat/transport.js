@@ -56,7 +56,9 @@
     var base = [
       { id: 'f1', airline: 'مصر للطيران', flightNo: 'W12', dep: '08:10', arr: '10:20', stops: 'مباشر', priceText: '12,450 جنيه' },
       { id: 'f2', airline: 'السعودية', flightNo: 'W27', dep: '12:35', arr: '14:45', stops: 'مباشر', priceText: '11,900 جنيه' },
-      { id: 'f3', airline: 'طيران ناس', flightNo: 'W31', dep: '18:20', arr: '22:10', stops: 'توقف واحد', priceText: '10,750 جنيه' }
+      { id: 'f3', airline: 'طيران ناس', flightNo: 'W31', dep: '18:20', arr: '22:10', stops: 'توقف واحد', priceText: '10,750 جنيه' },
+      { id: 'f4', airline: 'طيران النيل', flightNo: 'W44', dep: '06:25', arr: '08:45', stops: 'مباشر', priceText: '13,120 جنيه' },
+      { id: 'f5', airline: 'فلاي أديل', flightNo: 'W58', dep: '21:15', arr: '23:35', stops: 'مباشر', priceText: '10,980 جنيه' }
     ];
     return Promise.resolve({
       state: 'done', elapsedMs: elapsed,
