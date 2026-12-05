@@ -21,37 +21,60 @@
     if (t) { time.appendChild(node('bdi', 'fl-clock', t[1])); time.appendChild(document.createTextNode(' ')); time.appendChild(node('small', '', t[2])); }
     else time.appendChild(node('bdi', 'fl-clock', value.time || ''));
     box.appendChild(time);
-    var p = /^(.*?)\s*\((صالة[^()]*)\)\s*$/.exec(value.place || '');
-    if (value.place) {
-      var city = node('div', 'fl-city', p ? p[1] : value.place);
-      if (p) { city.appendChild(document.createTextNode(' ')); city.appendChild(node('span', 'fl-terminal', '(' + p[2] + ')')); }
-      box.appendChild(city);
-    }
+    if (value.code) box.appendChild(node('bdi', 'fl-airport', value.code));
     if (value.extra) box.appendChild(node('div', 'fl-nextday', value.extra));
     parent.appendChild(box);
   }
 
   function duration(mins) { if (!(mins > 0)) return ''; var h = Math.floor(mins / 60), m = mins % 60; return (h ? h + 'س' : '') + (h && m ? ' ' : '') + (m ? m + 'د' : ''); }
 
-  function legBlock(leg, only) {
+  function routeEnds(leg) {
+    var ends = String(leg.route || '').split('←').map(function (s) { return s.trim(); });
+    return ends.length === 2 ? ends : ['', ''];
+  }
+
+  function codeFromPlace(value) {
+    var match = /(?:^|\s)([A-Z]{3})(?:\s|$)/.exec(String(value || ''));
+    return match ? match[1] : '';
+  }
+
+  function legCodes(state, index, leg) {
+    var route = null;
+    if (state && state.tripType === 'multicity' && state.legs) route = state.legs[index];
+    else if (state && state.tripType === 'roundtrip' && index === 1) route = { from: state.to, to: state.from };
+    else if (state) route = { from: state.from, to: state.to };
+    var ends = routeEnds(leg);
+    return { from: route && route.from || codeFromPlace(ends[0]), to: route && route.to || codeFromPlace(ends[1]) };
+  }
+
+  function legBlock(leg, index, total, state) {
     var wrap = node('div', 'fl-leg');
-    var tag = [leg.label, leg.date].filter(Boolean).join(': ');
-    if (tag) wrap.appendChild(dated('div', 'fl-date', '📅 ' + tag));
+    wrap.dataset.legIndex = String(index);
+    var fallback = total > 1 ? (state && state.tripType === 'roundtrip' ? (index ? 'العودة' : 'الذهاب') : 'الرحلة ' + (index + 1)) : '';
+    var tag = [leg.label || fallback, leg.date].filter(Boolean).join(' · ');
+    if (tag) wrap.appendChild(dated('div', 'fl-date', tag));
     var ends = String(leg.route || '').split('←').map(function (s) { return s.trim(); });
     if (ends.length !== 2) { if (leg.route) wrap.appendChild(node('div', 'fl-route-line', '📍 ' + leg.route)); ends = ['', '']; }
+    var codes = legCodes(state, index, leg);
     var row = node('div', 'fl-row');                      // RTL: departure on the right, arrival on the left
-    place(row, { time: leg.depart, place: ends[0] }, 'from');
+    place(row, { time: leg.depart, code: codes.from }, 'from');
     var mid = node('div', 'fl-mid');
     var direct = typeof leg.isDirect === 'boolean' ? leg.isDirect : String(leg.stops || '').trim() === 'مباشر';
     if (leg.durationMin) mid.appendChild(node('span', 'fl-duration', duration(leg.durationMin)));
     var line = node('span', 'fl-line' + (direct ? '' : ' stop')); line.setAttribute('aria-hidden', 'true'); mid.appendChild(line);
     mid.appendChild(node('span', 'fl-stops' + (direct ? '' : ' stop'), direct ? 'مباشر' : 'ترانزيت'));
     row.appendChild(mid);
-    place(row, { time: leg.arrive, place: ends[1], extra: leg.nextDay }, 'to');
+    place(row, { time: leg.arrive, code: codes.to, extra: leg.nextDay }, 'to');
     wrap.appendChild(row);
-    if (!direct && leg.stops) wrap.appendChild(node('div', 'fl-via', '🧭 ' + leg.stops));
-    if (leg.baggageText && !only) wrap.appendChild(node('div', 'fc-bags fc-leg-bags', leg.baggageText));
     return wrap;
+  }
+
+  function routeDetail(leg, index, state) {
+    var ends = routeEnds(leg), codes = legCodes(state, index, leg);
+    var label = leg.label || 'الرحلة ' + (index + 1);
+    var text = label + ': ' + (codes.from || ends[0]) + ' ← ' + (codes.to || ends[1]);
+    if (leg.stops) text += ' · ' + leg.stops;
+    return node('div', 'fc-route-detail', text);
   }
 
   // Only for a backend that does not send the airline code yet: read the English name the system already shows.
@@ -72,7 +95,7 @@
     return box;
   }
 
-  function card(flight, pick) {
+  function card(flight, pick, state) {
     var el = node('article', 'flight-card'); el.dataset.code = flight.flightNo;
     var head = node('div', 'fc-head');
     head.appendChild(logo(flight.airlineCode, flight.airline));
@@ -81,13 +104,15 @@
     var price = node('div', 'fc-price'); price.appendChild(node('span', 'fc-money', '💰')); price.appendChild(node('bdi', '', flight.priceText)); head.appendChild(price);
     el.appendChild(head);
     var legs = flight.legs || [];
-    if (legs[0]) el.appendChild(legBlock(legs[0], true));
-    var hasDetails = legs.length > 1 || flight.baggageText || flight.fareOptionsText || (flight.warnings || []).length || (legs[0] && legs[0].baggageText);
+    el.dataset.legCount = String(legs.length);
+    legs.forEach(function (leg, index) { el.appendChild(legBlock(leg, index, legs.length, state)); });
+    var hasDetails = legs.length || flight.baggageText || flight.fareOptionsText || (flight.warnings || []).length || (legs[0] && legs[0].baggageText);
     if (hasDetails) {
       var details = node('details', 'fc-details');
-      var summaryText = legs.length > 1 ? (legs.length + ' اتجاهات · الأمتعة والتفاصيل') : (flight.baggageText || legs[0] && legs[0].baggageText || 'تفاصيل الرحلة');
+      var baggage = flight.baggageText || legs[0] && legs[0].baggageText;
+      var summaryText = [flight.flightNo, baggage || 'الأمتعة والتفاصيل'].filter(Boolean).join(' · ');
       details.appendChild(node('summary', 'fc-meta', summaryText));
-      legs.slice(1).forEach(function (leg) { details.appendChild(legBlock(leg, true)); });
+      legs.forEach(function (leg, index) { details.appendChild(routeDetail(leg, index, state)); });
       if (flight.baggageText) details.appendChild(node('div', 'fc-bags fc-card-bags', flight.baggageText));
       else if (legs[0] && legs[0].baggageText) details.appendChild(node('div', 'fc-bags fc-card-bags', legs[0].baggageText));
       if (flight.fareOptionsText) details.appendChild(node('div', 'fc-bags fc-fares', flight.fareOptionsText));
@@ -127,7 +152,7 @@
     function renderList() {
       var out = Logic.viewResults(results, view);
       list.textContent = '';
-      out.list.slice(0, view.shown).forEach(function (f) { list.appendChild(card(f, opts.pick)); });
+      out.list.slice(0, view.shown).forEach(function (f) { list.appendChild(card(f, opts.pick, state)); });
       note.textContent = out.note || ''; note.hidden = !out.note;
       var seen = Math.min(view.shown, out.list.length), left = out.list.length - seen;
       count.textContent = out.list.length ? 'ظاهر ' + seen + ' من ' + Logic.flightCount(out.list.length) : 'ما لقيناش رحلات بالفلتر ده.';

@@ -467,24 +467,36 @@
     else if (step === 'summary') showSummary();
   }
 
-  /* Small CSS-animated drawing per trip type. Planes point and fly the Arabic reading way (right to left). */
+  /* Small CSS/SVG drawing per trip type. Planes point and fly the Arabic reading way (right to left). */
   function tripArt(type) {
     var ns = 'http://www.w3.org/2000/svg';
     function el(tag, attrs, parent) { var e = document.createElementNS(ns, tag); Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); }); parent.appendChild(e); return e; }
     var svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 80 48'); svg.setAttribute('class', 'trip-art trip-art-' + type); svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('viewBox', '0 0 88 58'); svg.setAttribute('class', 'trip-art trip-art-' + type); svg.setAttribute('aria-hidden', 'true');
     function plane(cls, turn) {
       var move = el('g', { 'class': 'tp ' + cls }, svg);
       el('path', { d: 'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z', transform: 'rotate(' + turn + ') scale(.74) translate(-11.5 -12)' }, move);
     }
     function dot(x, y) { el('circle', { 'class': 'td', cx: x, cy: y, r: 3.2 }, svg); }
     if (type === 'oneway') {
-      el('path', { 'class': 'tl', d: 'M72 28H8' }, svg); dot(72, 28); dot(8, 28); plane('tp-one', -90);
+      el('path', { 'class': 'tl', d: 'M78 29H10' }, svg); dot(78, 29); dot(10, 29); plane('tp-one', -90);
     } else if (type === 'roundtrip') {
-      el('path', { 'class': 'tl', d: 'M72 24C56 5 24 5 8 24' }, svg); el('path', { 'class': 'tl', d: 'M8 24C24 43 56 43 72 24' }, svg); dot(72, 24); dot(8, 24);
+      el('path', { 'class': 'tl', d: 'M78 29C61 7 27 7 10 29' }, svg); el('path', { 'class': 'tl', d: 'M10 29C27 51 61 51 78 29' }, svg); dot(78, 29); dot(10, 29);
       plane('tp-go', -90); plane('tp-back', 90);
     } else {
-      el('path', { 'class': 'tl', d: 'M70 36Q55 4 40 22Q25 -6 10 30' }, svg); dot(70, 36); dot(40, 22); dot(10, 30); plane('tp-multi', -90);
+      /* Owner composition: top one-way arc, walking transfer on the left, then its vertical mirror. */
+      el('path', { 'class': 'tl multi-flight-line multi-flight-first', d: 'M78 22C61 4 29 4 12 22' }, svg);
+      el('path', { 'class': 'tl ground-line', d: 'M12 22C7 27 7 34 12 39' }, svg);
+      el('path', { 'class': 'tl multi-flight-line multi-flight-second', d: 'M78 39C61 56 29 56 12 39' }, svg);
+      el('path', { 'class': 'trip-arrow', d: 'M19 17L12 22l8 3M19 35l-7 4 8 4' }, svg);
+      dot(78, 22); dot(12, 22); dot(12, 39); dot(78, 39);
+      plane('tp-multi-first', -90);
+      var walker = el('g', { 'class': 'trip-walker' }, svg);
+      el('circle', { 'class': 'walker-head', cx: 0, cy: -5, r: 2.2 }, walker);
+      el('path', { 'class': 'walker-body', d: 'M0-2v7M0 0l-3 3M0 0l3 2' }, walker);
+      el('path', { 'class': 'walker-leg walker-leg-a', d: 'M0 5l-3 5' }, walker);
+      el('path', { 'class': 'walker-leg walker-leg-b', d: 'M0 5l3 5' }, walker);
+      plane('tp-multi-second', -90);
     }
     return svg;
   }
@@ -876,31 +888,23 @@
 
   function makeSearchStatus() {
     var wrap = node('div', 'search-status');
-    var route = node('div', 'route');
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 320 56');
-    svg.setAttribute('aria-hidden', 'true');
-    var line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    line.setAttribute('d', 'M302 38 C230 4 90 4 18 38');
-    line.setAttribute('id', 'route-path'); line.setAttribute('class', 'route-line');
-    var plane = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    plane.setAttribute('class', 'plane');
-    var glyph = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    glyph.setAttribute('font-size', '24'); glyph.setAttribute('text-anchor', 'middle'); glyph.setAttribute('transform', 'translate(0,8) scale(-1,1)');
-    glyph.textContent = '\u2708';
-    plane.appendChild(glyph);
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      plane.setAttribute('transform', 'translate(160,12)');
-    } else {
-      var anim = document.createElementNS('http://www.w3.org/2000/svg', 'animateMotion');
-      anim.setAttribute('dur', '3.2s'); anim.setAttribute('repeatCount', 'indefinite'); anim.setAttribute('rotate', '0');
-      anim.setAttribute('calcMode', 'spline'); anim.setAttribute('keyTimes', '0;1'); anim.setAttribute('keySplines', '.45 0 .55 1');
-      var mp = document.createElementNS('http://www.w3.org/2000/svg', 'mpath');
-      mp.setAttributeNS('http://www.w3.org/1999/xlink', 'href', '#route-path');
-      anim.appendChild(mp); plane.appendChild(anim);
-    }
-    ['302','18'].forEach(function (cx) { var c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('cx', cx); c.setAttribute('cy', '38'); c.setAttribute('r', '4.5'); c.setAttribute('class', 'route-dot'); svg.appendChild(c); });
-    svg.appendChild(line); svg.appendChild(plane); route.appendChild(svg); wrap.appendChild(route);
+    wrap.dataset.tripType = state.tripType;
+    var route = node('div', 'route route-' + state.tripType);
+    route.appendChild(tripArt(state.tripType));
+    var names = node('div', 'route-names');
+    var routeLegs = state.tripType === 'multicity' ? state.legs : [
+      { from: state.from, to: state.to, label: state.tripType === 'roundtrip' ? 'ذهاب' : '' },
+      { from: state.to, to: state.from, label: 'عودة' }
+    ].filter(function (leg, index) { return index === 0 || state.tripType === 'roundtrip'; });
+    routeLegs.forEach(function (leg, index) {
+      var row = node('div', 'route-name');
+      row.appendChild(node('span', 'route-kind', leg.label || (state.tripType === 'multicity' ? 'الرحلة ' + (index + 1) : '')));
+      row.appendChild(node('strong', '', Logic.airportName(leg.from)));
+      row.appendChild(node('span', 'route-direction', '←'));
+      row.appendChild(node('strong', '', Logic.airportName(leg.to)));
+      names.appendChild(row);
+    });
+    route.appendChild(names); wrap.appendChild(route);
     var line = node('div', 'status-line', COPY.fmt(COPY.raw.searchLines[0], searchVars()));
     line.setAttribute('aria-live', 'off');
     wrap.appendChild(line);

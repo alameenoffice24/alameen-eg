@@ -118,32 +118,45 @@ button{font-family:inherit}
 .trip-options>.chips{align-self:stretch;max-width:100%;width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:7px}
 .trip-options .chip{width:100%;min-width:0;height:100%;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:18px;padding:10px 4px;text-align:center}
 .trip-label{font-size:13px;line-height:1.35;white-space:nowrap}
-.trip-art{width:100%;max-width:92px;height:auto;aspect-ratio:80/48;overflow:visible}
+.trip-art{width:100%;max-width:92px;height:auto;aspect-ratio:88/58;overflow:visible}
 .trip-art .tl{fill:none;stroke:var(--gold);stroke-width:1.8;stroke-dasharray:3 4;stroke-linecap:round}
 .trip-art .td{fill:var(--gold)}
 .trip-art .tp{fill:currentColor;stroke:#fff;stroke-width:.8;paint-order:stroke}
+.trip-art .trip-arrow{fill:none;stroke:var(--gold);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .chip.selected .trip-art .tp{stroke:var(--navy2);fill:#fff}
-.tp-one{transform:translate(40px,28px);animation:tripOne 2.2s cubic-bezier(.45,.05,.55,.95) infinite}
-@keyframes tripOne{0%{transform:translate(70px,28px);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translate(10px,28px);opacity:0}}
-.tp-go{transform:translate(40px,10px);animation:tripGo 3.6s linear infinite}
-.tp-back{transform:translate(40px,38px);animation:tripBack 3.6s linear infinite}
-@keyframes tripGo{0%{transform:translate(72px,24px) rotate(42deg);opacity:0}6%{opacity:1}12.5%{transform:translate(57px,13px) rotate(22deg)}25%{transform:translate(40px,10px) rotate(0)}37.5%{transform:translate(23px,13px) rotate(-22deg)}46%{opacity:1}50%,100%{transform:translate(8px,24px) rotate(-42deg);opacity:0}}
-@keyframes tripBack{0%,50%{transform:translate(8px,24px) rotate(42deg);opacity:0}56%{opacity:1}62.5%{transform:translate(23px,35px) rotate(22deg)}75%{transform:translate(40px,38px) rotate(0)}87.5%{transform:translate(57px,35px) rotate(-22deg)}96%{opacity:1}100%{transform:translate(72px,24px) rotate(-42deg);opacity:0}}
-.tp-multi{transform:translate(40px,22px);animation:tripHop 3.6s ease-in-out infinite}
-@keyframes tripHop{0%,8%{transform:translate(70px,36px) rotate(35deg)}26%{transform:translate(55px,17px) rotate(0)}44%{transform:translate(40px,22px) rotate(-35deg)}54%{transform:translate(40px,22px) rotate(40deg)}72%{transform:translate(25px,8px) rotate(0)}90%,100%{transform:translate(10px,30px) rotate(-40deg)}}
+.tp-one{transform:translate(44px,29px);animation:tripOne 2.2s cubic-bezier(.45,.05,.55,.95) infinite}
+@keyframes tripOne{0%{transform:translate(78px,29px);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translate(10px,29px);opacity:0}}
+.tp-go{transform:translate(44px,10px);animation:tripGo 3.8s linear infinite}
+.tp-back{transform:translate(44px,48px);animation:tripBack 3.8s linear infinite}
+@keyframes tripGo{0%{transform:translate(78px,29px) rotate(42deg);opacity:0}6%{opacity:1}12.5%{transform:translate(61px,15px) rotate(22deg)}25%{transform:translate(44px,10px)}37.5%{transform:translate(27px,15px) rotate(-22deg)}46%{opacity:1}50%,100%{transform:translate(10px,29px) rotate(-42deg);opacity:0}}
+@keyframes tripBack{0%,50%{transform:translate(10px,29px) rotate(42deg);opacity:0}56%{opacity:1}62.5%{transform:translate(27px,43px) rotate(22deg)}75%{transform:translate(44px,48px)}87.5%{transform:translate(61px,43px) rotate(-22deg)}96%{opacity:1}100%{transform:translate(78px,29px) rotate(-42deg);opacity:0}}
+.tp-multi-first{transform:translate(44px,7px);animation:multiFirst 6s linear infinite}
+.tp-multi-second{transform:translate(44px,54px);animation:multiSecond 6s linear infinite}
+.trip-walker{transform:translate(9px,30px);color:var(--navy2);animation:multiWalk 6s linear infinite}
+.walker-head{fill:currentColor}.walker-body,.walker-leg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.walker-leg-a,.walker-leg-b{transform-origin:0 5px;animation:walkerStep .36s ease-in-out infinite alternate}
+.walker-leg-b{animation-direction:alternate-reverse}
+@keyframes multiFirst{0%{transform:translate(78px,22px) rotate(38deg);opacity:0}4%{opacity:1}17%{transform:translate(44px,7px)}29%{opacity:1}33%,100%{transform:translate(12px,22px) rotate(-38deg);opacity:0}}
+@keyframes multiWalk{0%,31%{transform:translate(10px,22px);opacity:0}36%{opacity:1}49%{transform:translate(7px,30px)}61%{opacity:1}66%,100%{transform:translate(10px,39px);opacity:0}}
+@keyframes multiSecond{0%,64%{transform:translate(78px,39px) rotate(-38deg);opacity:0}69%{opacity:1}82%{transform:translate(44px,54px)}96%{opacity:1}100%{transform:translate(12px,39px) rotate(38deg);opacity:0}}
+@keyframes walkerStep{to{transform:rotate(28deg)}}
 .trip-note{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px dashed var(--line);border-radius:14px;padding:8px 12px}
 .trip-subtitle{font-size:13px;font-weight:700;color:var(--navy2)}.trip-example{font-size:12px;line-height:1.6;color:var(--muted);font-weight:600}
 .trip-options .chip.selected::before{position:absolute;top:5px;inset-inline-start:9px;margin:0}
 .service-grid.menu-open .chip{box-shadow:0 0 0 3px #d9a93c40}
-@media (prefers-reduced-motion:reduce){.trip-art .tp{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.trip-art .tp,.trip-walker,.walker-leg{animation:none!important}}
 .multi-leg-row{display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:center;padding:9px;background:#f7f4ec;border-radius:14px}.multi-route{font-weight:800;color:var(--navy2)}.multi-when{font-size:13px;color:var(--muted)}
 .multi-leg-row .edit{grid-row:1/3;grid-column:2}.remove-leg,.add-leg{min-height:44px;border:1px solid #b85836;background:#fff;color:#843617;border-radius:12px;padding:7px 11px;font:inherit;font-weight:700;cursor:pointer}.add-leg{border-color:var(--navy3);color:var(--navy2)}
 .date-error{background:#fdeee7;color:#8a3516;border-radius:10px;padding:8px;font-size:13px}.date-error[hidden]{display:none}
 
 /* search status */
 .search-status{align-self:stretch;background:linear-gradient(180deg,#fff,#fbf7ec);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:8px;animation:slide .4s var(--ease) both}
-.route{width:100%;height:64px;position:relative}
-.route svg{width:100%;height:100%;display:block;overflow:visible}
+.route{width:100%;position:relative;display:flex;flex-direction:column;align-items:center;gap:3px}
+.route>.trip-art{width:min(100%,260px);max-width:260px;height:78px;display:block;overflow:visible}
+.route-names{width:100%;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 10px}
+.route-name{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;color:var(--navy2);font-size:12px;line-height:1.45}
+.route-name strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.route-kind{color:#8a5b05;font-size:10px;font-weight:800}.route-direction{color:var(--gold);font-weight:800}
+.route-multicity .route-names{display:grid;grid-template-columns:1fr}.route-multicity .route-name{justify-content:flex-start}
 .route-line{stroke:var(--gold);stroke-width:2.4;stroke-dasharray:5 7;fill:none;animation:dash 1.2s linear infinite}
 @keyframes dash{to{stroke-dashoffset:-24}}
 .elapsed{font-weight:800;color:var(--navy2);font-variant-numeric:tabular-nums}
@@ -152,7 +165,7 @@ button{font-family:inherit}
 .search-status .actions{display:flex;flex-wrap:wrap;gap:8px}
 
 /* results */
-.results{align-self:stretch;display:flex;flex-direction:column;gap:8px}
+.results{align-self:stretch;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .flight-card.sparkle{border-color:var(--gold);box-shadow:0 0 0 3px #d9a93c44,0 10px 30px #d9a93c33}
 .flight-card.sparkle::before,.flight-card.sparkle::after{content:"✦";position:absolute;color:var(--gold);font-size:18px;animation:spark 1.1s ease-out both}
 .flight-card.sparkle::before{top:-8px;inset-inline-start:14px}
@@ -260,7 +273,7 @@ button{font-family:inherit}
 .rx-note{white-space:pre-line;background:#fff4dc;border:1px solid #efd08a;color:#7a4a0c;border-radius:12px;padding:8px 11px;font-size:13px;font-weight:700}
 .rx-note[hidden],.rx-more[hidden],.rx-menu[hidden],.rx-tools[hidden],.rx-quickbar[hidden]{display:none!important}
 .result-count{font-size:11.5px;color:var(--muted);font-weight:700;padding-inline:4px;line-height:1.4}
-.flight-card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:9px 11px;display:flex;flex-direction:column;gap:4px;animation:cardIn .5s var(--ease) both;box-shadow:0 3px 12px #0b1f3a0d}
+.flight-card{position:relative;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:9px 11px;display:flex;flex-direction:column;gap:4px;animation:cardIn .5s var(--ease) both;box-shadow:0 3px 12px #0b1f3a0d}
 .results .flight-card:nth-child(2){animation-delay:.1s}.results .flight-card:nth-child(3){animation-delay:.2s}.results .flight-card:nth-child(n+4){animation-delay:.28s}
 @keyframes cardIn{from{opacity:0;transform:translateY(22px) scale(.95)}}
 .fc-head{display:flex;align-items:center;gap:8px}
@@ -279,6 +292,7 @@ button{font-family:inherit}
 .fl-clock{font-size:20px;font-weight:800;direction:ltr;font-variant-numeric:tabular-nums}
 .fl-time small{font-size:11px;font-weight:700;color:var(--muted)}
 .fl-city{font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.fl-airport{direction:ltr;unicode-bidi:isolate;font-size:13px;font-weight:800;color:var(--navy3);letter-spacing:.04em}
 .fl-terminal{display:inline-block;font-size:10.5px;font-weight:600;color:var(--muted)}
 .fl-nextday{font-size:10.5px;font-weight:800;color:var(--warn)}
 .fl-mid{display:flex;flex-direction:column;align-items:center;gap:1px;padding-top:3px;font-size:10.5px;color:var(--muted);font-weight:700;line-height:1.4}
@@ -291,6 +305,7 @@ button{font-family:inherit}
 .fc-card-bags{border-top:1px dashed var(--line);padding-top:4px}
 .fc-times{color:var(--muted);font-size:14px}
 .fc-note{font-size:11.5px;color:var(--warn);font-weight:700;white-space:pre-line;line-height:1.55}
+.fc-route-detail{font-size:11px;color:var(--navy2);font-weight:700;line-height:1.5;padding:2px 0;border-bottom:1px dotted var(--line)}
 .fc-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #ece6d8;padding-top:6px;padding-bottom:2px}
 .fc-price{display:flex;align-items:center;gap:6px;font-weight:800;color:var(--navy);font-size:19px;min-width:0;line-height:1.35}
 .fc-money{font-size:15px}
@@ -381,15 +396,16 @@ body.embedded{padding:0;display:block;background:var(--paper)}
 .rx-quick-filter{min-height:30px;border:0;background:var(--navy2);color:#fff;border-radius:9px;padding:3px 9px;font:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
 .rx-quickbar .rx-sort{flex:1;min-width:0;min-height:30px;padding:3px 5px;font-size:10.5px;white-space:nowrap}
 .rx-quick-filter:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.flight-card{padding:6px 8px;gap:3px;border-radius:13px;box-shadow:0 2px 8px #0b1f3a0d}
-.fc-head{display:grid;grid-template-columns:29px minmax(0,1fr) auto;grid-template-rows:auto auto;gap:0 6px;min-height:43px;align-items:center}
-.fc-head .al-logo{grid-column:1;grid-row:1/3;width:29px;height:29px;border-radius:8px}.fc-head .fc-airline{grid-column:2;grid-row:1;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fc-head .code{grid-column:3;grid-row:1;font-size:10px;padding:0 5px}
-.fc-head .fc-price{grid-column:2/4;grid-row:2;font-size:21px;color:#8a5b05;line-height:1.15;gap:4px}.fc-head .fc-money{font-size:12px}
-.fl-leg{gap:0;padding-top:2px}.fl-date{font-size:10px;line-height:1.3}.fl-row{min-height:41px;align-items:center}.fl-clock{font-size:18px}.fl-time small{font-size:9px}.fl-city{font-size:10.5px;line-height:1.2}.fl-terminal,.fl-nextday{font-size:8.5px}.fl-mid{font-size:9px;line-height:1.15;padding-top:0}.fl-duration{line-height:1}.fl-line{margin:4px 0}.fl-stops{line-height:1.1}
-.fc-details{border-top:1px dashed var(--line);font-size:10.5px}.fc-details summary{list-style:none}.fc-details summary::-webkit-details-marker{display:none}.fc-meta{position:relative;min-height:25px;display:flex;align-items:center;color:#46546b;font-weight:700;cursor:pointer;padding-inline-end:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fc-meta::after{content:'⌄';position:absolute;inset-inline-end:2px;font-size:14px;color:var(--gold)}.fc-details[open] .fc-meta::after{content:'⌃'}
-.fc-details .fl-leg,.fc-details .fc-bags,.fc-details .fc-note{margin-top:4px}.fc-bags{font-size:10.5px;line-height:1.35}
-.fc-foot{padding:2px 0 0;border-top:0}.fc-foot .pick{width:100%;min-height:32px;padding:3px 12px;font-size:12px;border-radius:10px;box-shadow:0 2px 0 #b88a22}
-.results{gap:6px}
+.flight-card{padding:5px 6px;gap:2px;border-radius:13px;box-shadow:0 2px 8px #0b1f3a0d}
+.fc-head{display:grid;grid-template-columns:26px minmax(0,1fr);grid-template-rows:26px auto;gap:1px 5px;min-height:51px;align-items:center}
+.fc-head .al-logo{grid-column:1;grid-row:1;width:26px;height:26px;border-radius:7px}.fc-head .fc-airline{grid-column:2;grid-row:1;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fc-head .code{display:none}
+.fc-head .fc-price{grid-column:1/3;grid-row:2;justify-content:center;font-size:18px;color:#8a5b05;line-height:1.1;gap:3px;white-space:nowrap}.fc-head .fc-money{font-size:10px}
+.fl-leg{gap:0;padding-top:2px}.fl-date{font-size:8.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fl-row{grid-template-columns:minmax(0,1fr) 41px minmax(0,1fr);gap:2px;min-height:37px;align-items:center}.fl-clock{font-size:13.5px}.fl-time small{display:block;font-size:7.5px;line-height:1}.fl-airport{font-size:10.5px;line-height:1.1}.fl-terminal,.fl-nextday{font-size:7px}.fl-mid{font-size:7.5px;line-height:1.05;padding-top:0;gap:0}.fl-duration{line-height:1}.fl-line{margin:3px 0}.fl-line::after{font-size:10px;top:-10px;line-height:16px;padding:0 1px}.fl-stops{line-height:1.05;white-space:nowrap}
+.fc-details{border-top:1px dashed var(--line);font-size:9px;min-width:0}.fc-details summary{list-style:none}.fc-details summary::-webkit-details-marker{display:none}.fc-meta{position:relative;min-height:22px;display:block;color:#46546b;font-weight:700;cursor:pointer;padding:4px 13px 3px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fc-meta::after{content:'⌄';position:absolute;inset-inline-end:1px;top:2px;font-size:13px;color:var(--gold)}.fc-details[open] .fc-meta::after{content:'⌃'}
+.fc-details .fc-bags,.fc-details .fc-note{margin-top:3px}.fc-bags,.fc-route-detail{font-size:8.5px;line-height:1.3}.fc-route-detail{padding:2px 0}
+.fc-foot{padding:1px 0 0;border-top:0;margin-top:auto}.fc-foot .pick{width:100%;min-height:30px;padding:2px 6px;font-size:10.5px;border-radius:9px;box-shadow:0 2px 0 #b88a22}
+.results{gap:5px}
 
 @media(max-height:720px){.dock{padding-top:5px;gap:5px}.quick-access{padding-block:3px 5px}.dock-chips .chip{min-height:38px}.summary{gap:4px 6px;padding:6px 8px}.summary .panel-title{line-height:1.2;margin:0}.summary .mini-route{min-height:42px}.summary .sum-row{min-height:32px;padding-block:2px}.summary .start-search{min-height:42px}}
+@media(max-width:350px){.app.results-mode .log{padding-inline:4px}.results{gap:4px}.flight-card{padding-inline:5px}.fl-row{grid-template-columns:minmax(0,1fr) 37px minmax(0,1fr)}.fl-clock{font-size:12.5px}.fl-airport{font-size:10px}.fl-mid{font-size:7px}.fc-head .fc-price{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.ca-wing,.ca-spark,.sa-plane,.sa-dot,.av-eyes{animation:none!important}}
