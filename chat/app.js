@@ -484,20 +484,45 @@
       el('path', { 'class': 'tl', d: 'M78 29C61 7 27 7 10 29' }, svg); el('path', { 'class': 'tl', d: 'M10 29C27 51 61 51 78 29' }, svg); dot(78, 29); dot(10, 29);
       plane('tp-go', -90); plane('tp-back', 90);
     } else {
-      /* Owner composition: top one-way arc, walking transfer on the left, then its vertical mirror. */
-      el('path', { 'class': 'tl multi-flight-line multi-flight-first', d: 'M78 22C61 4 29 4 12 22' }, svg);
-      el('path', { 'class': 'tl ground-line', d: 'M12 22C7 27 7 34 12 39' }, svg);
-      el('path', { 'class': 'tl multi-flight-line multi-flight-second', d: 'M78 39C61 56 29 56 12 39' }, svg);
-      el('path', { 'class': 'trip-arrow', d: 'M19 17L12 22l8 3M19 35l-7 4 8 4' }, svg);
-      dot(78, 22); dot(12, 22); dot(12, 39); dot(78, 39);
+      /* Two exact one-way lines: the top flight ends at the left-side walking transfer. */
+      el('path', { 'class': 'tl multi-flight-line multi-flight-first', d: 'M78 18H10' }, svg);
+      el('path', { 'class': 'tl ground-line', d: 'M10 18C5 25 5 35 10 42' }, svg);
+      el('path', { 'class': 'tl multi-flight-line multi-flight-second', d: 'M10 42H78' }, svg);
+      dot(78, 18); dot(10, 18); dot(10, 42); dot(78, 42);
       plane('tp-multi-first', -90);
       var walker = el('g', { 'class': 'trip-walker' }, svg);
       el('circle', { 'class': 'walker-head', cx: 0, cy: -5, r: 2.2 }, walker);
-      el('path', { 'class': 'walker-body', d: 'M0-2v7M0 0l-3 3M0 0l3 2' }, walker);
+      el('path', { 'class': 'walker-body', d: 'M0-2v7' }, walker);
+      el('path', { 'class': 'walker-arm walker-arm-a', d: 'M0 0l-3 3' }, walker);
+      el('path', { 'class': 'walker-arm walker-arm-b', d: 'M0 0l3 2' }, walker);
       el('path', { 'class': 'walker-leg walker-leg-a', d: 'M0 5l-3 5' }, walker);
       el('path', { 'class': 'walker-leg walker-leg-b', d: 'M0 5l3 5' }, walker);
-      plane('tp-multi-second', -90);
+      plane('tp-multi-second', 90);
     }
+    return svg;
+  }
+
+  /* Inline, lightweight service illustrations. They decorate the existing buttons without changing their values or click handlers. */
+  function serviceArt(key) {
+    var ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+    var art = {
+      '1': '<path class="svc-stroke svc-runway" d="M5 42h42"/><g class="icon-motion"><path class="svc-fill" d="M8 30l33-18 5 3-13 13 8 4-3 3-11-2-8 8-4-1 4-10-8 3z"/></g>',
+      '2': '<rect class="svc-soft" x="8" y="7" width="29" height="38" rx="4"/><path class="svc-stroke" d="M14 14h15M14 20h10M14 38h17"/><g class="icon-motion"><path class="svc-fill" d="M34 22h8v7h-8z"/><path class="svc-stroke" d="M36 22v-5h4v5M32 31h12v5H32z"/></g>',
+      '3': '<g class="svc-family"><circle class="svc-fill" cx="14" cy="25" r="4"/><circle class="svc-fill" cx="25" cy="22" r="5"/><path class="svc-stroke" d="M7 40c1-7 4-10 8-10s7 3 8 10M17 40c1-9 4-13 9-13s8 4 9 13"/></g><g class="icon-motion"><path class="svc-stroke" d="M38 9v32"/><path class="svc-fill" d="M39 10c5-2 8 2 11 0v13c-4 2-7-2-11 0z"/><path class="svc-flag-mark" d="M41 17h7"/></g>',
+      '4': '<path class="svc-stroke" d="M6 39h40"/><g class="icon-motion"><rect class="svc-fill" x="8" y="13" width="34" height="23" rx="7"/><path class="svc-window" d="M14 18h9v7h-9zm13 0h9v7h-9z"/><path class="svc-window" d="M13 30h24"/><circle class="svc-wheel" cx="16" cy="38" r="3"/><circle class="svc-wheel" cx="35" cy="38" r="3"/></g>',
+      '5': '<path class="svc-fill" d="M8 8h12v4h-8v8H8zm24 0h12v12h-4v-8h-8zM8 32h4v8h8v4H8zm32 0h4v12H32v-4h8z"/><path class="svc-stroke" d="M25 10v8h6v8h-8v9h11M15 25h7M16 30v6"/><path class="svc-scan icon-motion" d="M6 15h40"/>',
+      '6': '<rect class="svc-soft" x="10" y="22" width="31" height="23" rx="5"/><path class="svc-stroke svc-shackle" d="M17 22v-6c0-7 4-10 9-10s9 3 9 10v6"/><path class="svc-stroke icon-motion" d="M18 33l6 6 12-13"/>',
+      '7': '<path class="svc-soft" d="M6 17h17l4 5h20v22H6z"/><g class="icon-motion"><path class="svc-paper" d="M17 7h23v30H17z"/><path class="svc-stroke" d="M22 14h13M22 20h13M22 26h9"/></g><path class="svc-fill" d="M6 25h41l-5 19H10z"/>',
+      '8': '<circle class="svc-stroke icon-pulse" cx="26" cy="26" r="18"/><circle class="svc-fill" cx="26" cy="16" r="3"/><path class="svc-stroke" d="M26 23v15"/>',
+      '9': '<path class="svc-stroke icon-question" d="M12 17c0-6 4-10 10-10s10 4 10 9c0 8-8 8-8 14M24 38h.1"/><g class="icon-motion"><path class="svc-fill" d="M30 38l12-20 5 3-12 20-7 4z"/><path class="svc-paper" d="M30 38l5 3-7 4z"/></g>',
+      '10': '<circle class="svc-glow icon-pulse" cx="26" cy="27" r="22"/><path class="svc-fill" d="M10 14h32v31H10z"/><path class="svc-gold" d="M10 21h32v7H10z"/><path class="svc-window" d="M22 25h8v20h-8z"/>',
+      staff: '<path class="svc-soft" d="M6 9h40v29H25l-9 7 2-7H6z"/><g class="icon-motion"><circle class="svc-fill" cx="17" cy="24" r="3"/><circle class="svc-fill" cx="26" cy="24" r="3"/><circle class="svc-fill" cx="35" cy="24" r="3"/></g>'
+    };
+    svg.setAttribute('viewBox', '0 0 52 52');
+    svg.setAttribute('class', 'service-icon service-icon-' + key);
+    svg.setAttribute('data-service-icon', key);
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = art[key] || art.staff;
     return svg;
   }
 
@@ -1083,20 +1108,14 @@
   }
 
   /* ---- every other service = the office's existing assistant (same numbers, same wording), shown in the new style ---- */
-  var SERVICE_NUMBERS = { flight: '1', visa: '2', haramain: '4', umrah: '10' };
   var SERVICE_EMOJI = { '1': '✈️', '2': '🛂', '4': '🚄', '10': '🕋' };
   var menuRows = Logic.parseMenu('1- ✈️ حجز / تعديل طيران\n2- 📋 تأشيرات\n3- 🇸🇦 زيارة عائلية للسعودية\n4- 🚄 قطار الحرمين\n5- 🔲 باركود تأشيرات السعودية\n6- 🔒 موافقات / خطابات ضمان\n7- 📁 تأشير / تساهيل سابقًا / إنجاز\n8- ℹ️ استفسار عام\n9- ⭕ طلب خارج القائمة\n10- 🕋 برامج العمرة');
-  var SERVICE_WORDS = { visa: 'تأشيرات', haramain: 'قطار الحرمين', umrah: 'العمرة' };
   var botSeen = Object.create(null), botEchoes = Object.create(null), botBaseline = null, botQueue = Promise.resolve(), botTimer = 0, botPollUntil = 0;
   function menuNumber(service) {
-    if (/^svc-\d+$/.test(service)) return service.slice(4);
-    var word = SERVICE_WORDS[service], row = word && menuRows.find(function (r) { return r.label.indexOf(word) >= 0; });
-    return row ? row.num : (SERVICE_NUMBERS[service] || service);
+    return Logic.serviceNumber(service);
   }
   function serviceValue(row) {
-    if (row.num === '1') return 'flight';
-    var known = Object.keys(SERVICE_WORDS).find(function (k) { return row.label.indexOf(SERVICE_WORDS[k]) >= 0; });
-    return known || 'svc-' + row.num;
+    return Logic.serviceValue(row.num);
   }
   function dropLineOptions() { Array.prototype.forEach.call(log.querySelectorAll('.line-options'), function (el) { el.remove(); }); }
   function showAssistantText(text) {
@@ -1425,10 +1444,22 @@
   }
 
   function appendServiceChips(target) {
-    var options = menuRows.map(function (row) { return { label: row.num + '- ' + row.label, value: serviceValue(row), emoji: SERVICE_EMOJI[row.num] || '👌' }; });
-    options.push({ label: '#- 👤 التواصل مع موظف', value: 'handoff', emoji: '👤' });
+    var options = menuRows.map(function (row) { return { label: row.num + '- ' + row.label, value: serviceValue(row), emoji: SERVICE_EMOJI[row.num] || '👌', serviceNumber: row.num, serviceLabel: row.label }; });
+    options.push({ label: '#- 👤 التواصل مع موظف', value: 'handoff', emoji: '👤', serviceNumber: '#', serviceLabel: 'التواصل مع موظف' });
     var group = chips(options, function (option) { serviceTap(option.value, option.label.replace(/^[#\d]+-\s*/, '')); });
     group.classList.add('service-grid');
+    Array.prototype.forEach.call(group.children, function (card, index) {
+      var option = options[index], key = option.serviceNumber === '#' ? 'staff' : option.serviceNumber;
+      var copy = node('span', 'service-copy'), label = option.serviceLabel.replace(/^[^A-Za-z0-9\u0600-\u06ff]+/, '');
+      card.textContent = '';
+      card.classList.add('service-card', 'service-card-' + key);
+      card.dataset.serviceNumber = option.serviceNumber;
+      card.setAttribute('aria-label', option.label);
+      copy.appendChild(node('bdi', 'service-number', option.serviceNumber));
+      copy.appendChild(node('span', 'service-label', label));
+      card.appendChild(serviceArt(key));
+      card.appendChild(copy);
+    });
     target.appendChild(group);
   }
 
@@ -1500,7 +1531,8 @@
     if (Date.now() - lastExternal.at < 1500 && lastExternal.key === token + match) return;
     lastExternal = { key: token + match, at: Date.now() };
     if (token === '#') { if (staffMode === 'bot') { addMe('👤 التواصل مع موظف ✓'); openHandoff(); } return; }
-    var row = (match && menuRows.find(function (r) { return r.label.indexOf(match) >= 0; })) || menuRows.find(function (r) { return r.num === token; });
+    // The explicit legacy number is authoritative; labels can overlap between rows.
+    var row = menuRows.find(function (r) { return r.num === token; });
     var number = row ? row.num : token, label = row ? row.label : (match || token);
     if (number === '1') { if (!(state.service === 'flight' && currentStep !== 'greeting')) serviceTap('flight', '✈️ طيران'); return; }
     selectService(number, label);

@@ -570,6 +570,20 @@
     // Only the welcome-menu mapping above is verified. Later legacy flight prompts are NOT verified.
   }
 
+  // A menu row's number is its stable identity. Labels are display copy and may
+  // legitimately overlap (for example services 2 and 5 both mention visas).
+  var SERVICE_VALUE_BY_NUMBER = { '1': 'flight', '2': 'visa', '4': 'haramain', '10': 'umrah', '#': 'handoff' };
+  var SERVICE_NUMBER_BY_VALUE = { flight: '1', visa: '2', haramain: '4', umrah: '10', handoff: '#' };
+  function serviceValue(number) {
+    number = String(number == null ? '' : number);
+    return SERVICE_VALUE_BY_NUMBER[number] || (/^\d+$/.test(number) ? 'svc-' + number : number);
+  }
+  function serviceNumber(value) {
+    value = String(value == null ? '' : value);
+    if (/^svc-\d+$/.test(value)) return value.slice(4);
+    return SERVICE_NUMBER_BY_VALUE[value] || value;
+  }
+
   return {
     normalizeAr: normalizeAr, relativeDate: relativeDate, parseFreeText: parseFreeText,
     validatePax: validatePax, stepPax: stepPax, buildRequest: buildRequest,
@@ -581,6 +595,7 @@
     flightCount: flightCount, commandText: commandText, parseMenu: parseMenu, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
     daysInMonth: daysInMonth, saturdayWeekIndex: saturdayWeekIndex, clampCalendarMonth: clampCalendarMonth, calendarMonthGrid: calendarMonthGrid,
-    dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
+    dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner,
+    serviceValue: serviceValue, serviceNumber: serviceNumber
   };
 });
