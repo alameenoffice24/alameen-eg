@@ -24,6 +24,8 @@
   var userScrolledAt = 0;
   var userScrollSequence = 0;
   var dateAlignToken = 0;
+  var calendarSequence = 0;
+  var activeCalendarClose = null;
   var resultsScrollLocked = false;
   var lockedResultsTop = 0;
   var restoringResultsScroll = false;
@@ -268,6 +270,131 @@
     return button;
   }
 
+  var ARABIC_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  var ARABIC_WEEKDAYS = ['سبت', 'أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة'];
+
+  function calendarTrigger(label, options) {
+    var trigger = makeButton('🗓️ تاريخ معين', 'calendar-trigger', function () { openArabicCalendar(trigger, options); });
+    trigger.setAttribute('aria-label', label);
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-expanded', 'false');
+    return trigger;
+  }
+
+  function openArabicCalendar(trigger, options) {
+    if (activeCalendarClose) activeCalendarClose(false);
+    calendarSequence += 1;
+    var dialogId = 'arabic-calendar-' + calendarSequence;
+    var titleId = dialogId + '-title';
+    var overlay = node('div', 'calendar-overlay');
+    var sheet = node('div', 'arabic-calendar');
+    var top = node('div', 'calendar-top');
+    var closeButton = makeButton('✕', 'calendar-close', function () { close(true); });
+    var title = node('h2', 'calendar-title', options.title || 'اختيار التاريخ');
+    var nav = node('div', 'calendar-nav');
+    var previous = makeButton('‹', 'calendar-arrow calendar-prev', function () { moveMonth(-1, true); });
+    var monthLabel = node('div', 'calendar-month');
+    var next = makeButton('›', 'calendar-arrow calendar-next', function () { moveMonth(1, true); });
+    var weekdays = node('div', 'calendar-weekdays');
+    var days = node('div', 'calendar-days');
+    var help = node('p', 'calendar-help', 'اختار اليوم المناسب');
+    var currentMonth = Logic.clampCalendarMonth(options.value || options.min, options.min, options.max);
+    var todayISO = Logic.cairoToday(Date.now());
+    var landmarks = options.landmarks || [];
+
+    overlay.id = dialogId;
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    sheet.setAttribute('aria-labelledby', titleId);
+    sheet.setAttribute('dir', 'rtl');
+    title.id = titleId;
+    closeButton.setAttribute('aria-label', 'إغلاق التقويم');
+    previous.setAttribute('aria-label', 'الشهر السابق');
+    next.setAttribute('aria-label', 'الشهر التالي');
+    monthLabel.setAttribute('aria-live', 'polite');
+    weekdays.setAttribute('role', 'row');
+    days.setAttribute('role', 'grid');
+    days.setAttribute('aria-label', options.title || 'التقويم العربي');
+    ARABIC_WEEKDAYS.forEach(function (name) { var day = node('span', '', name); day.setAttribute('role', 'columnheader'); weekdays.appendChild(day); });
+    top.appendChild(title); top.appendChild(closeButton);
+    nav.appendChild(previous); nav.appendChild(monthLabel); nav.appendChild(next);
+    sheet.appendChild(top); sheet.appendChild(nav); sheet.appendChild(weekdays); sheet.appendChild(days); sheet.appendChild(help);
+    overlay.appendChild(sheet); app.appendChild(overlay);
+    trigger.setAttribute('aria-expanded', 'true'); trigger.setAttribute('aria-controls', dialogId);
+    app.classList.add('calendar-open');
+
+    function close(restoreFocus) {
+      if (!overlay.isConnected) return;
+      overlay.remove(); app.classList.remove('calendar-open');
+      trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
+      if (activeCalendarClose === close) activeCalendarClose = null;
+      if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+    }
+    activeCalendarClose = close;
+
+    function render(focusISO) {
+      var model = Logic.calendarMonthGrid(currentMonth, options.min, options.max);
+      currentMonth = model.monthISO;
+      monthLabel.textContent = ARABIC_MONTHS[model.month - 1] + ' ' + model.year;
+      days.textContent = '';
+      model.cells.forEach(function (cell) {
+        if (!cell) { var blank = node('span', 'calendar-blank'); blank.setAttribute('aria-hidden', 'true'); days.appendChild(blank); return; }
+        var button = makeButton(String(cell.day), 'calendar-day', function () {
+          var value = cell.iso;
+          close(false);
+          options.onSelect(value);
+        });
+        var mark = landmarks.find(function (item) { return item.iso === cell.iso; });
+        button.dataset.iso = cell.iso;
+        button.setAttribute('role', 'gridcell');
+        button.setAttribute('aria-label', Logic.dayLabel(cell.iso) + (mark ? ' — ' + mark.label : ''));
+        button.disabled = cell.disabled;
+        if (cell.iso === todayISO) { button.classList.add('today'); button.setAttribute('aria-current', 'date'); }
+        if (cell.iso === options.value) { button.classList.add('selected'); button.setAttribute('aria-selected', 'true'); }
+        if (mark) { button.classList.add('landmark'); button.appendChild(node('span', 'calendar-badge', mark.short)); }
+        days.appendChild(button);
+      });
+      var prevMonth = Logic.addMonthsClamped(currentMonth, -1), nextMonth = Logic.addMonthsClamped(currentMonth, 1);
+      previous.disabled = Logic.clampCalendarMonth(prevMonth, options.min, options.max) === currentMonth;
+      next.disabled = Logic.clampCalendarMonth(nextMonth, options.min, options.max) === currentMonth;
+      if (focusISO) {
+        var target = days.querySelector('[data-iso="' + focusISO + '"]:not(:disabled)') || days.querySelector('.calendar-day:not(:disabled)');
+        if (target) requestAnimationFrame(function () { target.focus({ preventScroll: true }); });
+      }
+    }
+    function moveMonth(amount, focusDay) {
+      var wanted = Logic.addMonthsClamped(currentMonth, amount);
+      var moved = Logic.clampCalendarMonth(wanted, options.min, options.max);
+      if (moved === currentMonth) return;
+      currentMonth = moved; render(focusDay ? moved : null);
+    }
+    days.addEventListener('keydown', function (event) {
+      var button = event.target.closest('.calendar-day'); if (!button) return;
+      var delta = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : event.key === 'ArrowDown' ? 7 : event.key === 'ArrowUp' ? -7 : 0;
+      if (!delta && event.key !== 'PageUp' && event.key !== 'PageDown') return;
+      event.preventDefault();
+      if (event.key === 'PageUp' || event.key === 'PageDown') { moveMonth(event.key === 'PageUp' ? -1 : 1, true); return; }
+      var wanted = Logic.addDaysISO(button.dataset.iso, delta);
+      if (wanted < options.min || wanted > options.max) return;
+      var wantedMonth = wanted.slice(0, 7) + '-01';
+      if (wantedMonth !== currentMonth) { currentMonth = wantedMonth; render(wanted); }
+      else { var target = days.querySelector('[data-iso="' + wanted + '"]'); if (target && !target.disabled) target.focus(); }
+    });
+    overlay.addEventListener('click', function (event) { if (event.target === overlay) close(true); });
+    overlay.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') { event.preventDefault(); close(true); return; }
+      if (event.key !== 'Tab') return;
+      var focusable = Array.prototype.slice.call(sheet.querySelectorAll('button:not(:disabled)'));
+      if (!focusable.length) return;
+      var first = focusable[0], last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+    render();
+    requestAnimationFrame(function () { closeButton.focus({ preventScroll: true }); });
+    resetSilence();
+  }
+
   function chips(options, choose, selection) {
     var group = node('div', 'chips');
     if (selection && selection.label) { group.setAttribute('role', 'group'); group.setAttribute('aria-label', selection.label); }
@@ -481,25 +608,28 @@
     if (withPrompt) addBot({ text: 'اختار تاريخ الرحلة ' + (index + 1), emoji: '📅' });
     var leg = state.legs[index], previous = index ? state.legs[index - 1].date : null;
     var minISO = previous || Logic.cairoToday(Date.now());
+    var maxISO = Logic.addDaysISO(Logic.cairoToday(Date.now()), 330);
     var wrap = panel('تاريخ الرحلة ' + (index + 1)); wrap.classList.add('multi-date');
     var grid = node('div', 'date-grid');
     Logic.daysFrom(minISO, 7, minISO).forEach(function (iso) {
+      if (iso > maxISO) return;
       grid.appendChild(makeChip({ label: Logic.dayLabel(iso), emoji: '🗓️' }, function () { accept(iso); }));
     });
-    var input = node('input', 'field'); input.type = 'date'; input.min = minISO; input.value = leg.date || '';
-    input.setAttribute('aria-label', 'تاريخ الرحلة ' + (index + 1));
     var error = node('div', 'date-error'); error.setAttribute('role', 'alert'); error.hidden = true;
-    input.addEventListener('change', function () { accept(input.value); });
+    var customDate = calendarTrigger('اختيار تاريخ معين للرحلة ' + (index + 1), {
+      title: 'تاريخ الرحلة ' + (index + 1), min: minISO, max: maxISO, value: leg.date,
+      landmarks: Logic.dateLandmarks(minISO), onSelect: accept
+    });
     function accept(value) {
-      if (!value || value < minISO) { error.textContent = 'خلي تاريخ الرحلة دي نفس يوم الرحلة اللي قبلها أو بعده.'; error.hidden = false; input.setAttribute('aria-invalid', 'true'); return; }
-      error.hidden = true; input.removeAttribute('aria-invalid'); leg.date = value;
+      if (!value || value < minISO || value > maxISO) { error.textContent = 'خلي تاريخ الرحلة دي في المدة المتاحة وبعد الرحلة اللي قبلها.'; error.hidden = false; return; }
+      error.hidden = true; leg.date = value;
       answer(legKey(leg, 'date'), 'الرحلة ' + (index + 1) + '، التاريخ: ' + Logic.prettyDate(value));
       if (index === 0) state.date = value;
       for (var j = index + 1; j < state.legs.length; j += 1) if (state.legs[j].date && state.legs[j].date < value) { state.legs[j].date = null; dropAnswer(legKey(state.legs[j], 'date')); }
       wrap.remove(); Events.track('step_done', { step: 'multi_date' });
       if (index < state.legs.length - 1 && !state.legs[index + 1].from) showMultiAirport(index + 1, 'from', true); else showMultiLegManager();
     }
-    wrap.appendChild(grid); wrap.appendChild(input); wrap.appendChild(error); log.appendChild(wrap); scrollLog();
+    wrap.appendChild(grid); wrap.appendChild(customDate); wrap.appendChild(error); log.appendChild(wrap); scrollLog();
   }
 
   function showMultiLegManager() {
@@ -531,16 +661,6 @@
       answer('multi-continue', 'كمّل لعدد المسافرين'); wrap.remove(); completeStep('multiLeg', 'pax');
     }));
     wrap.appendChild(actions); log.appendChild(wrap); scrollLog();
-  }
-
-  function today() {
-    var d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  }
-
-  function dateAtNoon(iso) {
-    var parts = iso.split('-').map(Number);
-    return new Date(parts[0], parts[1] - 1, parts[2], 12);
   }
 
   function showDate(kind, withPrompt, hintKey) {
@@ -602,15 +722,12 @@
       appendDays(7); alignOpenedDates(grid, wrap); resetSilence();
     }
     options.forEach(function (option) { var pb = makeChip(option, function () { openPeriod(option, pb); }); pb.setAttribute('aria-pressed', 'false'); periods.appendChild(pb); });
-    var cal = node('details', 'calendar');
-    var sum = node('summary', '', '🗓️ تاريخ معين'); cal.appendChild(sum);
-    var input = node('input', 'field');
-    input.type = 'date'; input.min = minISO; input.value = state[kind] || '';
-    input.setAttribute('aria-label', isBack ? 'اختيار تاريخ الرجوع من التقويم' : 'اختيار تاريخ السفر من التقويم');
-    cal.appendChild(input);
+    var cal = calendarTrigger(isBack ? 'اختيار تاريخ معين للرجوع' : 'اختيار تاريخ معين للسفر', {
+      title: isBack ? 'اختار تاريخ الرجوع' : 'اختار تاريخ السفر',
+      min: minISO, max: limitISO, value: state[kind] || '', landmarks: landmarks, onSelect: accept
+    });
     box.appendChild(periods); box.appendChild(grid); box.appendChild(cal);
     wrap.appendChild(box); log.appendChild(wrap);
-    input.addEventListener('change', function () { accept(input.value); });
     function accept(value) {
       if (!value || value < minISO) return;
       clearDateAlignment();

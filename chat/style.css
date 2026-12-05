@@ -190,11 +190,22 @@ button{font-family:inherit}
 .date-grid .chip.more{grid-column:1/-1;border-style:dashed;background:#fbf7ec}
 .date-scroll-tail{height:0;flex:none;pointer-events:none}
 .period-chips .chip[aria-pressed=true]{background:var(--navy2);color:#fff}
-.calendar{background:#f7f4ec;border-radius:14px;padding:4px 10px}
-.calendar summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;color:var(--navy2);list-style:none}
-.calendar summary::-webkit-details-marker{display:none}
-.calendar summary:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.calendar .field{margin:4px 0 8px}
+.calendar-trigger{width:100%;min-height:48px;border:1px dashed var(--gold);border-radius:14px;background:#fffaf0;color:var(--navy2);font:inherit;font-weight:800;cursor:pointer}
+.calendar-trigger:hover{background:#f9edc9}.calendar-trigger:active{transform:scale(.98)}
+.calendar-trigger:focus-visible,.calendar-close:focus-visible,.calendar-arrow:focus-visible,.calendar-day:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.calendar-overlay{position:absolute;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;padding-top:58px;background:#07152999;backdrop-filter:blur(2px);animation:calendarFade .2s ease both}
+.arabic-calendar{width:100%;max-height:calc(100% - 8px);overflow-y:auto;overscroll-behavior:contain;background:var(--card);border-radius:24px 24px 0 0;padding:12px max(10px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-shadow:0 -14px 44px #06132a55;animation:calendarRise .3s var(--ease) both}
+.calendar-top{min-height:44px;display:flex;align-items:center;gap:8px}.calendar-title{flex:1;margin:0;font-size:17px;color:var(--navy)}
+.calendar-close,.calendar-arrow{width:44px;height:44px;flex:none;border:0;border-radius:50%;background:#eef3fb;color:var(--navy2);font:inherit;font-size:21px;font-weight:800;cursor:pointer}
+.calendar-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:6px;margin:4px 0 6px}.calendar-month{text-align:center;font-size:18px;font-weight:800;color:var(--navy2)}
+.calendar-arrow{font-family:Arial,sans-serif;font-size:30px;line-height:1}.calendar-arrow:disabled{opacity:.3;cursor:default}
+.calendar-weekdays,.calendar-days{direction:rtl;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.calendar-weekdays span{min-width:0;text-align:center;padding:5px 0;color:var(--muted);font-size:10.5px;font-weight:800}
+.calendar-blank{min-height:46px}.calendar-day{position:relative;min-width:0;width:100%;min-height:46px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:700;cursor:pointer;padding:3px 1px 11px}
+.calendar-day:hover{background:#f5f1e8}.calendar-day:disabled{color:#a8afb9;background:#f7f7f7;cursor:not-allowed;text-decoration:line-through}
+.calendar-day.today{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}.calendar-day.selected{background:var(--navy2);color:#fff}.calendar-day.landmark:not(.selected){background:#fff8e7}
+.calendar-badge{position:absolute;inset-inline:1px;bottom:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:999px;background:#f3d986;color:#71500b;font-size:7.5px;line-height:11px;font-weight:800}.calendar-day.selected .calendar-badge{background:var(--gold2);color:var(--navy)}
+.calendar-help{margin:7px 0 0;text-align:center;color:var(--muted);font-size:11px;font-weight:700}
+@keyframes calendarFade{from{opacity:0}}@keyframes calendarRise{from{transform:translateY(35px);opacity:.7}}
 
 .status-line.swap{animation:slide .45s var(--ease) both}
 .status-line{min-height:2.6em;color:var(--navy2);font-weight:600}

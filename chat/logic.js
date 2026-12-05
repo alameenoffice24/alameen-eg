@@ -62,6 +62,40 @@
     var day = Math.min(+m[3], last);
     return year + '-' + String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
   }
+  function daysInMonth(year, month) {
+    return new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+  }
+  // Saturday is column zero in the Arabic calendar (Sunday=1 ... Friday=6).
+  function saturdayWeekIndex(year, month, day) {
+    return (new Date(Date.UTC(Number(year), Number(month) - 1, Number(day || 1))).getUTCDay() + 1) % 7;
+  }
+  function monthStart(iso) {
+    var m = /^(\d{4})-(\d{2})/.exec(iso || '');
+    return m ? m[1] + '-' + m[2] + '-01' : null;
+  }
+  function clampCalendarMonth(iso, minISO, maxISO) {
+    var wanted = monthStart(iso), min = monthStart(minISO), max = monthStart(maxISO);
+    if (!wanted) wanted = min || max;
+    if (!wanted) return null;
+    if (min && wanted < min) wanted = min;
+    if (max && wanted > max) wanted = max;
+    return wanted;
+  }
+  // Returns complete Saturday-first weeks. Null cells are visual blanks; date
+  // cells outside the selectable range remain present and are marked disabled.
+  function calendarMonthGrid(iso, minISO, maxISO) {
+    var monthISO = clampCalendarMonth(iso, minISO, maxISO);
+    if (!monthISO) return { monthISO: null, year: null, month: null, days: 0, leading: 0, cells: [] };
+    var m = /^(\d{4})-(\d{2})/.exec(monthISO), year = +m[1], month = +m[2];
+    var count = daysInMonth(year, month), leading = saturdayWeekIndex(year, month, 1), cells = [];
+    for (var blank = 0; blank < leading; blank += 1) cells.push(null);
+    for (var day = 1; day <= count; day += 1) {
+      var dateISO = year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+      cells.push({ iso: dateISO, day: day, disabled: !!((minISO && dateISO < minISO) || (maxISO && dateISO > maxISO)) });
+    }
+    while (cells.length % 7) cells.push(null);
+    return { monthISO: monthISO, year: year, month: month, days: count, leading: leading, cells: cells };
+  }
   function dayLabel(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return '';
     var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12));
@@ -83,11 +117,11 @@
   }
   function dateLandmarks(baseISO) {
     return [
-      { iso: addDaysISO(baseISO, 7), short: 'أسبوع', label: 'بعد أسبوع بالظبط' },
-      { iso: addDaysISO(baseISO, 14), short: 'أسبوعين', label: 'بعد أسبوعين بالظبط' },
-      { iso: addMonthsClamped(baseISO, 1), short: 'شهر', label: 'بعد شهر بالظبط' },
-      { iso: addMonthsClamped(baseISO, 2), short: 'شهرين', label: 'بعد شهرين بالظبط' },
-      { iso: addMonthsClamped(baseISO, 3), short: '٣ شهور', label: 'بعد ٣ شهور بالظبط' }
+      { iso: addDaysISO(baseISO, 7), short: '+1 أسبوع', label: 'بعد أسبوع بالظبط' },
+      { iso: addDaysISO(baseISO, 14), short: '+2 أسبوع', label: 'بعد أسبوعين بالظبط' },
+      { iso: addMonthsClamped(baseISO, 1), short: '+1 شهر', label: 'بعد شهر بالظبط' },
+      { iso: addMonthsClamped(baseISO, 2), short: '+2 شهر', label: 'بعد شهرين بالظبط' },
+      { iso: addMonthsClamped(baseISO, 3), short: '+3 شهور', label: 'بعد 3 شهور بالظبط' }
     ];
   }
   function daysFrom(startISO, count, minISO) {
@@ -545,6 +579,8 @@
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
     flightCount: flightCount, commandText: commandText, parseMenu: parseMenu, looksLikeMainMenu: looksLikeMainMenu,
-    isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped, dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
+    isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
+    daysInMonth: daysInMonth, saturdayWeekIndex: saturdayWeekIndex, clampCalendarMonth: clampCalendarMonth, calendarMonthGrid: calendarMonthGrid,
+    dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner
   };
 });
