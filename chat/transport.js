@@ -17,6 +17,7 @@
     var supplied = Number(query.get('delay'));
     this.duration = Number.isFinite(supplied) && supplied >= 0 ? supplied : (this.scenario === 'slow' ? 14000 : 6000);
     this.searches = Object.create(null);
+    this.visitorId = visitorId();
     this.messages = Array.isArray(saved.messages) ? saved.messages : [];
     this.staffMode = saved.staffMode === true;
     this.handoffs = saved.handoffs || Object.create(null);
@@ -111,7 +112,7 @@
     return wait(120).then(function () { return { ok: true, staff_mode: true, reply: '' }; });
   };
   MockTransport.prototype.getConversation = function () {
-    return Promise.resolve({ messages: this.messages.slice(), staffMode: this.staffMode });
+    return Promise.resolve({ messages: this.messages.slice(), staffMode: this.staffMode, lastActivityAt: 0 });
   };
   MockTransport.prototype.botMenu = function () { return Promise.resolve(''); };
   MockTransport.prototype.botSend = function (message) { return wait(120).then(function () { return { ok: true, reply: 'استلمنا: ' + message }; }); };
@@ -141,6 +142,29 @@
     return id;
   }
 
+  function replaceVisitorId() {
+    var id = randomVisitorId();
+    try { root.localStorage.setItem('alameen_website_chat_visitor_id', id); } catch (ignore) {}
+    try { root.sessionStorage.setItem('website_chat_visitor_id', id); } catch (ignore2) {}
+    return id;
+  }
+
+  /* Rotate locally only. The old visitor id is deliberately never closed or
+     mutated on the server, so another tab or a staff member can finish it. */
+  MockTransport.prototype.startNewConversation = function () {
+    var previous = this.visitorId;
+    try {
+      if (previous) root.sessionStorage.setItem(MOCK_SERVER_KEY + ':' + previous, JSON.stringify({ messages: this.messages, staffMode: this.staffMode, handoffs: this.handoffs || {} }));
+      root.sessionStorage.removeItem(MOCK_SERVER_KEY);
+    } catch (ignore) {}
+    this.visitorId = replaceVisitorId();
+    this.messages = [];
+    this.staffMode = false;
+    this.handoffs = Object.create(null);
+    this.persistServer();
+    return this.visitorId;
+  };
+
   /* Real handoff only. Search remains inherited byte-for-byte from MockTransport. */
   function RealHandoffTransport() {
     MockTransport.call(this);
@@ -152,6 +176,11 @@
   }
   RealHandoffTransport.prototype = Object.create(MockTransport.prototype);
   RealHandoffTransport.prototype.constructor = RealHandoffTransport;
+  RealHandoffTransport.prototype.startNewConversation = function () {
+    this.visitorId = replaceVisitorId();
+    this.pollFailures = Object.create(null);
+    return this.visitorId;
+  };
   RealHandoffTransport.prototype.proofHeaders = function (action) {
     var headers = { 'Content-Type': 'application/json' };
     return root.fetch(this.base + '/api/public/website-chat/challenge?action=' + action + '&visitor_id=' + encodeURIComponent(this.visitorId)).then(function (r) { return r.ok ? r.json() : null; })
@@ -208,7 +237,7 @@
   RealHandoffTransport.prototype.getConversation = function () {
     return root.fetch(this.base + '/api/public/website-chat/conversation?visitor_id=' + encodeURIComponent(this.visitorId))
       .then(function (response) { if (!response.ok) throw new Error('HTTP_' + response.status); return response.json(); })
-      .then(function (data) { return { messages: Array.isArray(data.messages) ? data.messages : [], staffMode: typeof data.staff_mode === 'boolean' ? data.staff_mode : null }; });
+      .then(function (data) { return { messages: Array.isArray(data.messages) ? data.messages : [], staffMode: typeof data.staff_mode === 'boolean' ? data.staff_mode : null, lastActivityAt: data.last_activity_at || data.updated_at || 0 }; });
   };
   RealHandoffTransport.prototype.handoff = RealHandoffTransport.prototype.requestHandoff;
 
@@ -271,6 +300,13 @@
     this.visitorId = (root.crypto && root.crypto.randomUUID) ? root.crypto.randomUUID() : 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2);
     this.searches = Object.create(null);
   }
+
+  LiveTransport.prototype.startNewConversation = function () {
+    this.visitorId = (root.crypto && root.crypto.randomUUID) ? root.crypto.randomUUID() : 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    this.searches = Object.create(null);
+    this.handoffs = Object.create(null);
+    return this.visitorId;
+  };
 
   LiveTransport.prototype.send = function (message) {
     var legacy = root.Logic.toLegacyInput(message.kind, message.value);

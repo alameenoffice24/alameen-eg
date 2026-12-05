@@ -12,6 +12,7 @@
   var headerName = document.querySelector('.name');
   var headerStatus = document.querySelector('.status-text');
   var handoffButton = document.querySelector('.handoff-btn');
+  var newChatButton = document.querySelector('.new-chat-btn');
   var transport = Transport.create();
   var state = freshState();
   var currentStep = 'greeting';
@@ -46,7 +47,10 @@
   var staffSeen = Object.create(null);
   var staffLocalEchoes = Object.create(null);
   var activeHandoffId = '';
+  var staffLastActivityAt = 0;
+  var conversationEpoch = 0;
   var HANDOFF_SESSION_KEY = 'chatlab_active_handoff';
+  var HANDOFF_ACTIVITY_PREFIX = 'chatlab_handoff_activity:';
 
   function sessionSeed() {
     var key = 'chatlab_summary_seed', value = '';
@@ -57,6 +61,7 @@
 
   app.dataset.mode = transport.mode;
   document.querySelector('.demo-badge').hidden = transport.mode === 'live';
+  updateStaffUi('bot', '');
 
   var Events = (function () {
     var key = 'chatlab_events';
@@ -1237,16 +1242,33 @@
   function newRequestId() { return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
 
   function storeHandoff() {
-    try { sessionStorage.setItem(HANDOFF_SESSION_KEY, JSON.stringify({ id: activeHandoffId, mode: staffMode, agent: staffAgent })); } catch (ignore) {}
+    var value = JSON.stringify({ id: activeHandoffId, mode: staffMode, agent: staffAgent, lastActivityAt: staffLastActivityAt || Date.now() });
+    try { sessionStorage.setItem(HANDOFF_SESSION_KEY, value); } catch (ignore) {}
+    try { if (transport.visitorId) localStorage.setItem(HANDOFF_ACTIVITY_PREFIX + transport.visitorId, value); } catch (ignore2) {}
   }
-  function clearStoredHandoff() { try { sessionStorage.removeItem(HANDOFF_SESSION_KEY); } catch (ignore) {} }
+  function readStoredHandoff() {
+    var raw = '';
+    try { raw = sessionStorage.getItem(HANDOFF_SESSION_KEY) || ''; } catch (ignore) {}
+    try { if (!raw && transport.visitorId) raw = localStorage.getItem(HANDOFF_ACTIVITY_PREFIX + transport.visitorId) || ''; } catch (ignore2) {}
+    try { return JSON.parse(raw || 'null'); } catch (ignore3) { return null; }
+  }
+  function clearStoredHandoff() {
+    try { sessionStorage.removeItem(HANDOFF_SESSION_KEY); } catch (ignore) {}
+    try { if (transport.visitorId) localStorage.removeItem(HANDOFF_ACTIVITY_PREFIX + transport.visitorId); } catch (ignore2) {}
+  }
+  function syncStaffControls(mode) {
+    var botMode = mode === 'bot';
+    quickAccess.hidden = !botMode;
+    newChatButton.hidden = false;
+    handoffButton.hidden = !botMode;
+    Array.prototype.forEach.call(document.querySelectorAll('.chip[data-value="handoff"]'), function (button) { button.hidden = mode !== 'bot'; });
+  }
   function updateStaffUi(mode, agent) {
     staffMode = mode; staffAgent = mode === 'bot' ? '' : (agent || staffAgent);
     app.dataset.staffMode = mode;
     if (mode === 'bot') { headerName.textContent = 'نور'; headerStatus.textContent = 'جاهزة أساعدك'; avatar.dataset.mood = 'idle'; }
     else { headerName.textContent = 'فريق مكتب الأمين'; headerStatus.textContent = mode === 'joined' ? ((staffAgent || 'موظف') + ' معاك') : 'جاري توصيلك بموظف'; avatar.dataset.mood = mode === 'joined' ? 'happy' : 'think'; }
-    handoffButton.hidden = mode !== 'bot';
-    Array.prototype.forEach.call(document.querySelectorAll('.chip[data-value="handoff"]'), function (button) { button.hidden = mode !== 'bot'; });
+    syncStaffControls(mode);
     composer.querySelector('input').placeholder = mode === 'bot' ? 'اكتب طلبك هنا' : 'اكتب رسالتك هنا';
   }
   function ensureStaffStatus(text, kind) {
@@ -1257,14 +1279,36 @@
   }
   function endStaffMode(message) {
     clearTimeout(staffConversationTimer); clearTimeout(staffHandoffTimer);
-    activeHandoffId = ''; handoffActive = false; clearStoredHandoff(); updateStaffUi('bot', '');
+    activeHandoffId = ''; handoffActive = false; staffLastActivityAt = 0; clearStoredHandoff(); updateStaffUi('bot', '');
     if (staffStatusLine) { staffStatusLine.remove(); staffStatusLine = null; }
     if (message) addBot({ text: message, emoji: '👋' });
   }
+  function resetClientConversation(showGreetingNow) {
+    conversationEpoch += 1;
+    clearTimeout(staffConversationTimer); clearTimeout(staffHandoffTimer); clearTimeout(botTimer); clearTimeout(nudgeTimer);
+    clearInterval(elapsedTimer);
+    if (activeCalendarClose) activeCalendarClose(false);
+    searchPending = false; searchToken += 1; nudgeShown = false; returnToSummary = false;
+    clearAirportPicker(); retireResults();
+    activeHandoffId = ''; handoffActive = false; staffLastActivityAt = 0; staffAgent = '';
+    staffSeen = Object.create(null); staffLocalEchoes = Object.create(null);
+    botSeen = Object.create(null); botEchoes = Object.create(null); botBaseline = null; botQueue = Promise.resolve();
+    state = freshState(); currentStep = 'greeting'; summaryCard = null;
+    log.textContent = ''; staffStatusLine = null;
+    clearStoredHandoff();
+    try { sessionStorage.removeItem('chatlab_summary_seed'); } catch (ignore) {}
+    summarySeed = sessionSeed();
+    if (typeof transport.startNewConversation === 'function') transport.startNewConversation();
+    updateStaffUi('bot', '');
+    if (showGreetingNow) { showGreeting(true); resetSilence(); }
+  }
   function conversationKey(item) { return String(item.id || item.channel_message_id || [item.direction, item.sender_type, item.created_at, item.text].join('|')); }
   function renderStaffConversation(items) {
+    var changed = false;
     (items || []).forEach(function (item) {
       var key = conversationKey(item); if (staffSeen[key] || !item.text) return; staffSeen[key] = true;
+      changed = true;
+      staffLastActivityAt = Math.max(staffLastActivityAt, Date.parse(item.created_at || item.createdAt || '') || Date.now());
       var sender = String(item.sender_type || '').toLowerCase();
       if (item.direction === 'inbound' || sender === 'customer' || sender === 'user') {
         var pending = staffLocalEchoes[item.text] || 0;
@@ -1272,10 +1316,13 @@
         addMe(String(item.text));
       } else if (sender === 'staff' || sender === 'admin') addStaff(String(item.text), staffAgent || 'موظف مكتب الأمين');
     });
+    if (changed && staffMode !== 'bot') storeHandoff();
   }
   function refreshStaffConversation(reschedule) {
     if (staffMode === 'bot' || typeof transport.getConversation !== 'function') return Promise.resolve();
+    var epoch = conversationEpoch;
     return transport.getConversation().then(function (conversation) {
+      if (epoch !== conversationEpoch || staffMode === 'bot') return;
       var data = Array.isArray(conversation) ? { messages: conversation, staffMode: null } : conversation;
       if (data.staffMode === true && staffMode === 'bot') {
         handoffActive = true;
@@ -1284,7 +1331,7 @@
         ensureStaffStatus(joined ? 'موظف مكتب الأمين معاك في المحادثة' : 'طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', joined ? 'joined' : 'waiting');
       }
       renderStaffConversation(data.messages || []);
-      if (data.staffMode === false) endStaffMode('الموظف أنهى المحادثة، ونور رجعت تساعدك.');
+      if (data.staffMode === false) resetClientConversation(true);
     }).catch(function () {}).then(function () {
       if (reschedule && staffMode !== 'bot') staffConversationTimer = setTimeout(function () { refreshStaffConversation(true); }, document.hidden ? 8000 : 3000);
     });
@@ -1293,10 +1340,10 @@
     var bubble = existingBubble || addMe(text); bubble.classList.add('staff-customer'); bubble.classList.remove('send-failed');
     var retry = bubble.querySelector('.retry-send'); if (retry) retry.remove();
     staffLocalEchoes[text] = (staffLocalEchoes[text] || 0) + 1;
+    staffLastActivityAt = Date.now(); storeHandoff();
     return transport.sendStaffMessage(text).then(function (data) {
       if (data && data.staff_mode === false) {
-        endStaffMode('الموظف أنهى المحادثة، ونور رجعت تساعدك.');
-        if (data.reply) addBot({ text: String(data.reply), emoji: '' });
+        resetClientConversation(true);
         return;
       }
       return refreshStaffConversation(false).then(function () { return true; });
@@ -1313,10 +1360,10 @@
     transport.pollHandoff(id).then(function (result) {
       if (id !== activeHandoffId || staffMode === 'bot') return;
       if (result.state === 'failed') { endStaffMode('ماقدرناش نوصلّك بموظف دلوقتي. تقدر تجرّب تاني.'); return; }
-      if (result.state === 'ended') { endStaffMode('الموظف أنهى المحادثة، ونور رجعت تساعدك.'); return; }
+      if (result.state === 'ended') { resetClientConversation(true); return; }
       if (result.state === 'joined') {
         var name = result.agent && result.agent.displayName || 'موظف';
-        if (staffMode !== 'joined') Events.track('handoff_joined', { sec: Math.floor((result.elapsedMs || 0) / 1000) });
+        if (staffMode !== 'joined') { Events.track('handoff_joined', { sec: Math.floor((result.elapsedMs || 0) / 1000) }); staffLastActivityAt = Date.now(); }
         updateStaffUi('joined', name); ensureStaffStatus(name + ' انضم للمحادثة', 'joined'); storeHandoff();
       } else { updateStaffUi('queued'); ensureStaffStatus('طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', 'waiting'); storeHandoff(); }
       refreshStaffConversation(false);
@@ -1325,32 +1372,34 @@
   }
   function restoreHandoff() {
     if (typeof transport.getConversation !== 'function') return Promise.resolve(false);
-    var saved = null; try { saved = JSON.parse(sessionStorage.getItem(HANDOFF_SESSION_KEY) || 'null'); } catch (ignore) {}
-    if (saved && saved.id) {
-      activeHandoffId = String(saved.id); handoffActive = true; updateStaffUi(saved.mode === 'joined' ? 'joined' : 'queued', saved.agent || '');
-      ensureStaffStatus(staffMode === 'joined' ? ((staffAgent || 'موظف') + ' معاك في المحادثة') : 'طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', staffMode === 'joined' ? 'joined' : 'waiting');
-      refreshStaffConversation(true); monitorHandoff(activeHandoffId); return Promise.resolve(true);
-    }
-    // sessionStorage may have been cleared or the page may have opened in a new
-    // tab.  The server is the authority for an already-active staff takeover.
+    var saved = readStoredHandoff();
     return transport.getConversation().then(function (conversation) {
       var data = Array.isArray(conversation) ? { messages: conversation, staffMode: null } : conversation;
-      if (data.staffMode !== true) return false;
+      var decision = ChatSession.restoreDecision({ now: Date.now(), staffMode: data.staffMode, messages: data.messages, saved: saved, lastActivityAt: data.lastActivityAt });
+      if (!decision.restore) {
+        var wasStaffThread = (data.messages || []).some(function (item) { return ['staff', 'admin'].indexOf(String(item.sender_type || '').toLowerCase()) >= 0; });
+        if (saved || data.staffMode === true || (data.staffMode === false && wasStaffThread)) resetClientConversation(false);
+        else clearStoredHandoff();
+        return false;
+      }
+      staffLastActivityAt = decision.lastActivityAt;
       handoffActive = true;
-      var joined = (data.messages || []).some(function (item) { return ['staff', 'admin'].indexOf(String(item.sender_type || '').toLowerCase()) >= 0; });
+      activeHandoffId = saved && saved.id ? String(saved.id) : '';
+      var joined = (saved && saved.mode === 'joined') || (data.messages || []).some(function (item) { return ['staff', 'admin'].indexOf(String(item.sender_type || '').toLowerCase()) >= 0; });
       updateStaffUi(joined ? 'joined' : 'queued', joined ? 'موظف' : '');
       ensureStaffStatus(joined ? 'موظف مكتب الأمين معاك في المحادثة' : 'طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', joined ? 'joined' : 'waiting');
       renderStaffConversation(data.messages || []);
       staffConversationTimer = setTimeout(function () { refreshStaffConversation(true); }, 3000);
+      if (activeHandoffId) monitorHandoff(activeHandoffId);
       return true;
-    }).catch(function () { return false; });
+    }).catch(function () { if (saved) resetClientConversation(false); return false; });
   }
 
   // One thread: the handoff itself is only a compact status line.  All customer
   // and staff messages continue in the main log and through the bottom composer.
   function runHandoff(payload, said) {
     if (handoffActive) return;
-    handoffActive = true; searchPending = false; clearTimeout(nudgeTimer); nudgeShown = true;
+    handoffActive = true; staffLastActivityAt = Date.now(); searchPending = false; clearTimeout(nudgeTimer); nudgeShown = true;
     Events.track('handoff_open', { service: state.service || 'none' }); if (said) addBot(said);
     updateStaffUi('queued'); ensureStaffStatus('جاري إرسال طلبك للموظف…', 'waiting');
     clearTimeout(botTimer); dropLineOptions();
@@ -1501,6 +1550,10 @@
     else handleFreeText(text);
   });
   handoffButton.addEventListener('click', openHandoff);
+  newChatButton.addEventListener('click', function () {
+    if (!window.confirm('تبدأ محادثة جديدة؟ المحادثة الحالية هتفضل محفوظة لفريق المكتب.')) return;
+    resetClientConversation(true);
+  });
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && staffMode !== 'bot') { refreshStaffConversation(false); if (activeHandoffId) monitorHandoff(activeHandoffId); }
   });
@@ -1539,6 +1592,7 @@
   }
 
   buildDock();
+  syncStaffControls(staffMode);
   Events.track('open', { mode: transport.mode });
   var ready = new Promise(function (resolve) {
     var done = false; function finish() { if (!done) { done = true; resolve(); } }
