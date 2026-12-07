@@ -422,7 +422,20 @@ body.embedded{padding:0;display:block;background:var(--paper)}
 .quick-label{display:block;color:#76500a;font-size:10px;font-weight:800;line-height:1.3;margin:0 4px 3px}.dock-chips .chip{background:#fffaf0;border-color:#a97919;color:var(--navy);box-shadow:0 2px 5px #8e68141a}
 
 /* Results become a dedicated browsing canvas; the menu remains inside the result thread. */
-.app.results-mode .top,.app.results-mode .dock{display:none}
+.app.results-mode .quick-access{display:none}
+.app.results-mode .top{padding-block:4px}.app.results-mode .avatar{width:30px;height:30px}.app.results-mode .who .status{display:none}
+.app.results-mode .dock{padding-block:5px calc(5px + env(safe-area-inset-bottom))}
+.chosen-flight{align-self:stretch;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:8px 12px;font-size:12.5px;line-height:1.6;color:var(--navy)}
+.chosen-flight b{display:block;color:#76500a;font-size:11px}.chosen-flight .chosen-price{font-weight:800;color:#8a5b05}
+.wait-panel{display:flex;flex-direction:column;gap:6px;background:#fffaf0;border:1px solid #dec06b;border-radius:14px;padding:7px 8px}
+.wait-panel [hidden]{display:none!important}
+.wait-text{font-size:12px;font-weight:800;color:var(--navy);line-height:1.5}
+.wait-actions,.wait-form{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.wait-btn{flex:1;min-height:36px;display:flex;align-items:center;justify-content:center;border:1px solid var(--navy2);background:#fff;color:var(--navy);border-radius:10px;padding:3px 8px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;text-decoration:none;white-space:nowrap}
+.wait-btn.primary{background:var(--navy2);color:#fff}.wait-btn:disabled{opacity:.6}
+.wait-form input{flex:1;min-width:0;min-height:38px;border:1px solid var(--line);border-radius:10px;padding:4px 10px;font:inherit;font-size:16px;direction:ltr;text-align:right}
+.wait-form .wait-btn{flex:none}
+.wait-note{font-size:10.5px;color:#5b6678}.wait-error{font-size:11px;color:#8a3516;font-weight:700}
 .app.results-mode .log{padding:7px;gap:6px}
 .app.results-mode .result-experience{gap:6px;animation:none}
 .rx-quickbar{display:flex;align-items:center;gap:5px;min-height:36px;padding:2px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 8px #0b1f3a12}

@@ -468,6 +468,16 @@
   function looksLikeMainMenu(text) { var t = String(text || ''); return t.indexOf('اختار رقم الخدمة') >= 0 || (t.indexOf('99-') >= 0 && t.indexOf('#-') >= 0); }
 
   // The ONLY data a staff member receives on handoff: the chosen flight (if any) + the search summary. No names, phones, ID documents.
+  // Same rule as the server: 8–15 digits, an Egyptian mobile must be complete. '' = not usable.
+  function normalizePhone(value) {
+    var latin = String(value || '').replace(/[٠-٩۰-۹]/g, function (d) { return String(d.charCodeAt(0) & 0xf); });
+    var compact = latin.replace(/[\s\-().\u200e\u200f]/g, '');
+    if (!/^\+?\d{8,15}$/.test(compact)) return '';
+    if (/^(\d)\1+$/.test(compact.replace(/\D/g, ''))) return '';
+    if (/^01/.test(compact) && !/^01[0125]\d{8}$/.test(compact)) return '';
+    return compact;
+  }
+
   function buildHandoffPayload(state, flight, requestId) {
     // A real result is only pointed at: the server writes the airline and price from its own copy.
     var f = flight && flight.real ? { search_id: flight.searchId, result_code: flight.flightNo } : flight ? { id: flight.id, airline: flight.airline, flightNo: flight.flightNo, from: flight.from, to: flight.to, dep: flight.dep, arr: flight.arr, stops: flight.stops, priceText: flight.priceText } : null;
@@ -602,6 +612,6 @@
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
     daysInMonth: daysInMonth, saturdayWeekIndex: saturdayWeekIndex, clampCalendarMonth: clampCalendarMonth, calendarMonthGrid: calendarMonthGrid,
     dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, addAirport: addAirport, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner,
-    serviceValue: serviceValue, serviceNumber: serviceNumber
+    serviceValue: serviceValue, serviceNumber: serviceNumber, normalizePhone: normalizePhone
   };
 });

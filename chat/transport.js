@@ -77,7 +77,8 @@
   /* ===== HANDOFF CONTRACT (single seam for the staff-side alerting work; see ../HANDOFF-CONTRACT.md) =====
      requestHandoff(payload) -> Promise<{id}>                       payload = Logic.buildHandoffPayload(...) ONLY (chosen flight + search summary)
      pollHandoff(id)         -> Promise<{state:'queued'|'joined'|'failed', elapsedMs, agent:{displayName}|null}>
-     leaveCallback(id, phone)-> Promise<{ok}>   optional, customer-initiated; the mock stores/sends NOTHING.
+     leaveCallback(phone)    -> Promise<{ok}>   optional, customer-initiated while waiting; the mock stores/sends NOTHING.
+     cancelHandoff()         -> Promise<{ok}>   customer stops waiting; the office is told.
      MOCK scenarios: ?handoff=join (default, joins after ?joinAfter=ms, default 6000) | nobody (never joins) | fail (request fails). */
   MockTransport.prototype.requestHandoff = function (payload) {
     var self = this;
@@ -117,7 +118,12 @@
   MockTransport.prototype.botMenu = function () { return Promise.resolve(''); };
   MockTransport.prototype.botSend = function (message) { return wait(120).then(function () { return { ok: true, reply: 'استلمنا: ' + message }; }); };
   MockTransport.prototype.leaveCallback = function () {
+    if (params().get('callback') === 'fail') return Promise.reject(new Error('MOCK_CALLBACK_FAILED'));
     return wait(300).then(function () { return { ok: true }; });
+  };
+  MockTransport.prototype.cancelHandoff = function () {
+    this.staffMode = false; this.persistServer();
+    return Promise.resolve({ ok: true });
   };
   // kept for the header «كلّم موظف» confirm panel
   MockTransport.prototype.handoff = MockTransport.prototype.requestHandoff;
@@ -222,7 +228,14 @@
         return { state: 'queued', elapsedMs: 0, agent: null, notice: null, offline: true };
       });
   };
-  RealHandoffTransport.prototype.leaveCallback = function () { return Promise.reject(new Error('NOT_SUPPORTED_BY_BACKEND')); };
+  RealHandoffTransport.prototype.postWaiting = function (path, extra) {
+    return root.fetch(this.base + '/api/public/website-chat/' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify(Object.assign({ visitor_id: this.visitorId }, extra || {}))
+    }).then(function (response) { if (!response.ok) throw new Error('HTTP_' + response.status); return response.json(); });
+  };
+  RealHandoffTransport.prototype.leaveCallback = function (phone) { return this.postWaiting('callback', { phone: phone }); };
+  RealHandoffTransport.prototype.cancelHandoff = function () { return this.postWaiting('cancel-handoff'); };
   RealHandoffTransport.prototype.sendStaffMessage = function (message) {
     return root.fetch(this.base + '/api/public/website-chat/message', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

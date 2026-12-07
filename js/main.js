@@ -152,7 +152,7 @@ document.addEventListener('DOMContentLoaded', function () {
     chatOverlay.setAttribute('aria-label', 'محادثة مكتب الأمين');
     chatFrame = document.createElement('iframe');
     chatFrame.title = 'محادثة مكتب الأمين';
-    chatFrame.src = 'chat/?embed=1&v=20261207-3';
+    chatFrame.src = 'chat/?embed=1&v=20261207-4';
     chatOverlay.appendChild(chatFrame);
     document.body.appendChild(chatOverlay);
     if (window.visualViewport) {
@@ -367,8 +367,8 @@ document.addEventListener('DOMContentLoaded', function () {
   if (link.saveData === true || /2g$/.test(link.effectiveType || '')) return;
   function prefetch() {
     ['style.css', 'copy.js', 'airports.js', 'logic.js', 'session.js', 'airport-search.js', 'vendor/anime.min.js', 'config.js', 'proof.js', 'transport.js', 'logos.js', 'results.js', 'app.js']
-      .map(function (f) { return 'chat/' + f + '?v=20261207-3'; })
-      .concat('chat/?embed=1&v=20261207-3')
+      .map(function (f) { return 'chat/' + f + '?v=20261207-4'; })
+      .concat('chat/?embed=1&v=20261207-4')
       .forEach(function (href) {
         var l = document.createElement('link');
         l.rel = 'prefetch';
