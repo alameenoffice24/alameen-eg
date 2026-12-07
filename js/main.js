@@ -152,7 +152,7 @@ document.addEventListener('DOMContentLoaded', function () {
     chatOverlay.setAttribute('aria-label', 'محادثة مكتب الأمين');
     chatFrame = document.createElement('iframe');
     chatFrame.title = 'محادثة مكتب الأمين';
-    chatFrame.src = 'chat/?embed=1&v=20261207-2';
+    chatFrame.src = 'chat/?embed=1&v=20261207-3';
     chatOverlay.appendChild(chatFrame);
     document.body.appendChild(chatOverlay);
     if (window.visualViewport) {
@@ -164,7 +164,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function showChat(open) {
     chatOpen = open;
-    document.dispatchEvent(new CustomEvent('alameen:chat', { detail: { open: open } }));   // the hero video yields to the chat
+    document.dispatchEvent(new CustomEvent('alameen:chat', { detail: { open: open } }));
     chatOverlay.classList.toggle('open', open);
     document.documentElement.classList.toggle('nour-lock', open);
     if (chatLauncher) chatLauncher.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -296,7 +296,7 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   function start() {
-    if (started || chatIsOpen) return;
+    if (started) return;
     started = true;
 
     // JS owns the loop from here.
@@ -309,15 +309,15 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   /* Loading: the clip is fetched once, at low priority, only after the page has
-     loaded, then shared by both layers. Opening the chat aborts the download
-     (it resumes after the chat closes) or pauses playback. */
-  var chatIsOpen = false, ready = false, request = null;
+     loaded, then shared by both layers. It keeps playing while the chat is
+     open (owner, 2026-12-07). */
+  var ready = false, request = null;
   var link = navigator.connection || {};
   var saveData = link.saveData === true || /(^|-)(2g|3g)$/.test(link.effectiveType || '') || (link.downlink > 0 && link.downlink < 1.5);
   if (saveData || !window.fetch || !window.URL || !window.AbortController) return;
 
   function load() {
-    if (ready || request || chatIsOpen || document.hidden) return;
+    if (ready || request || document.hidden) return;
     var small = window.matchMedia && window.matchMedia('(max-width: 960px)').matches;
     var mine = request = new AbortController();
     fetch(a.getAttribute(small ? 'data-src-small' : 'data-src'), { signal: mine.signal, priority: 'low' })
@@ -346,23 +346,11 @@ document.addEventListener('DOMContentLoaded', function () {
   else window.addEventListener('load', whenLoaded);
 
   function resume() {
-    if (chatIsOpen || document.hidden || !pageReady) return;
+    if (document.hidden || !pageReady) return;
     if (!ready) load();
     else if (started) play(layers[idx]);
     else start();
   }
-
-  function halt() {
-    if (request) { var r = request; request = null; r.abort(); }
-    a.pause(); b.pause();
-  }
-
-  document.addEventListener('alameen:chat', function (e) {
-    var open = !!(e.detail && e.detail.open);
-    if (open === chatIsOpen) return;
-    chatIsOpen = open;
-    if (open) halt(); else resume();
-  });
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
@@ -379,8 +367,8 @@ document.addEventListener('DOMContentLoaded', function () {
   if (link.saveData === true || /2g$/.test(link.effectiveType || '')) return;
   function prefetch() {
     ['style.css', 'copy.js', 'airports.js', 'logic.js', 'session.js', 'airport-search.js', 'vendor/anime.min.js', 'config.js', 'proof.js', 'transport.js', 'logos.js', 'results.js', 'app.js']
-      .map(function (f) { return 'chat/' + f + '?v=20261207-2'; })
-      .concat('chat/?embed=1&v=20261207-2')
+      .map(function (f) { return 'chat/' + f + '?v=20261207-3'; })
+      .concat('chat/?embed=1&v=20261207-3')
       .forEach(function (href) {
         var l = document.createElement('link');
         l.rel = 'prefetch';
