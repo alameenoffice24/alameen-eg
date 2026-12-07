@@ -507,28 +507,37 @@
     return svg;
   }
 
-  /* Inline, lightweight service illustrations. They decorate the existing buttons without changing their values or click handlers. */
+  /* Service icons: Microsoft Fluent 3D emoji (MIT), self-hosted. Motion: anime.js (MIT). */
+  var SERVICE_ICONS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'staff'];
   function serviceArt(key) {
-    var ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
-    var art = {
-      '1': '<path class="svc-stroke svc-runway" d="M5 42h42"/><g class="icon-motion"><path class="svc-fill" d="M8 30l33-18 5 3-13 13 8 4-3 3-11-2-8 8-4-1 4-10-8 3z"/></g>',
-      '2': '<rect class="svc-soft" x="8" y="7" width="29" height="38" rx="4"/><path class="svc-stroke" d="M14 14h15M14 20h10M14 38h17"/><g class="icon-motion"><path class="svc-fill" d="M34 22h8v7h-8z"/><path class="svc-stroke" d="M36 22v-5h4v5M32 31h12v5H32z"/></g>',
-      '3': '<g class="svc-family"><circle class="svc-fill" cx="14" cy="25" r="4"/><circle class="svc-fill" cx="25" cy="22" r="5"/><path class="svc-stroke" d="M7 40c1-7 4-10 8-10s7 3 8 10M17 40c1-9 4-13 9-13s8 4 9 13"/></g><g class="icon-motion"><path class="svc-stroke" d="M38 9v32"/><path class="svc-fill" d="M39 10c5-2 8 2 11 0v13c-4 2-7-2-11 0z"/><path class="svc-flag-mark" d="M41 17h7"/></g>',
-      '4': '<path class="svc-stroke" d="M6 39h40"/><g class="icon-motion"><rect class="svc-fill" x="8" y="13" width="34" height="23" rx="7"/><path class="svc-window" d="M14 18h9v7h-9zm13 0h9v7h-9z"/><path class="svc-window" d="M13 30h24"/><circle class="svc-wheel" cx="16" cy="38" r="3"/><circle class="svc-wheel" cx="35" cy="38" r="3"/></g>',
-      '5': '<path class="svc-fill" d="M8 8h12v4h-8v8H8zm24 0h12v12h-4v-8h-8zM8 32h4v8h8v4H8zm32 0h4v12H32v-4h8z"/><path class="svc-stroke" d="M25 10v8h6v8h-8v9h11M15 25h7M16 30v6"/><path class="svc-scan icon-motion" d="M6 15h40"/>',
-      '6': '<rect class="svc-soft" x="10" y="22" width="31" height="23" rx="5"/><path class="svc-stroke svc-shackle" d="M17 22v-6c0-7 4-10 9-10s9 3 9 10v6"/><path class="svc-stroke icon-motion" d="M18 33l6 6 12-13"/>',
-      '7': '<path class="svc-soft" d="M6 17h17l4 5h20v22H6z"/><g class="icon-motion"><path class="svc-paper" d="M17 7h23v30H17z"/><path class="svc-stroke" d="M22 14h13M22 20h13M22 26h9"/></g><path class="svc-fill" d="M6 25h41l-5 19H10z"/>',
-      '8': '<circle class="svc-stroke icon-pulse" cx="26" cy="26" r="18"/><circle class="svc-fill" cx="26" cy="16" r="3"/><path class="svc-stroke" d="M26 23v15"/>',
-      '9': '<path class="svc-stroke icon-question" d="M12 17c0-6 4-10 10-10s10 4 10 9c0 8-8 8-8 14M24 38h.1"/><g class="icon-motion"><path class="svc-fill" d="M30 38l12-20 5 3-12 20-7 4z"/><path class="svc-paper" d="M30 38l5 3-7 4z"/></g>',
-      '10': '<circle class="svc-glow icon-pulse" cx="26" cy="27" r="22"/><path class="svc-fill" d="M10 14h32v31H10z"/><path class="svc-gold" d="M10 21h32v7H10z"/><path class="svc-window" d="M22 25h8v20h-8z"/>',
-      staff: '<path class="svc-soft" d="M6 9h40v29H25l-9 7 2-7H6z"/><g class="icon-motion"><circle class="svc-fill" cx="17" cy="24" r="3"/><circle class="svc-fill" cx="26" cy="24" r="3"/><circle class="svc-fill" cx="35" cy="24" r="3"/></g>'
-    };
-    svg.setAttribute('viewBox', '0 0 52 52');
-    svg.setAttribute('class', 'service-icon service-icon-' + key);
-    svg.setAttribute('data-service-icon', key);
-    svg.setAttribute('aria-hidden', 'true');
-    svg.innerHTML = art[key] || art.staff;
-    return svg;
+    var art = node('span', 'service-icon service-icon-' + key), img = node('img');
+    art.dataset.serviceIcon = key;
+    art.setAttribute('aria-hidden', 'true');
+    img.src = 'icons/svc-' + (SERVICE_ICONS.indexOf(String(key)) >= 0 ? key : '9') + '.webp?v=20261207-1';
+    img.alt = ''; img.width = 64; img.height = 64; img.decoding = 'async';
+    art.appendChild(img);
+    return art;
+  }
+
+  function motionOk() { return typeof window.anime === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  function animateServiceGrid(group) {
+    if (!motionOk()) return;
+    var cards = Array.prototype.slice.call(group.children);
+    var icons = group.querySelectorAll('.service-icon');
+    anime({ targets: cards, opacity: [0, 1], translateY: [22, 0], scale: [0.86, 1], delay: anime.stagger(55), duration: 620, easing: 'spring(1, 80, 12, 0)',
+      complete: function () { cards.forEach(function (card) { card.style.opacity = ''; card.style.transform = ''; }); } });
+    anime({ targets: icons, scale: [0.2, 1], rotate: [-25, 0], delay: anime.stagger(55, { start: 140 }), duration: 900, easing: 'easeOutElastic(1, .55)' });
+    // A hidden tab pauses animation frames: never leave a card invisible.
+    setTimeout(function () { cards.forEach(function (card) { card.style.opacity = ''; }); }, 2500);
+    cards.forEach(function (card) {
+      var icon = card.querySelector('.service-icon');
+      function wiggle() {
+        anime.remove(icon);
+        anime({ targets: icon, rotate: [{ value: -14 }, { value: 11 }, { value: -6 }, { value: 0 }], scale: [{ value: 1.18 }, { value: 1 }], duration: 620, easing: 'easeInOutSine' });
+      }
+      card.addEventListener('pointerenter', function (event) { if (event.pointerType === 'mouse') wiggle(); });
+      card.addEventListener('pointerdown', wiggle);
+    });
   }
 
   function showTripType(withPrompt) {
@@ -596,18 +605,49 @@
     wrap.appendChild(box);
     dock.insertBefore(wrap, quickAccess);
 
-    function renderSuggestions() {
+    var lookupSeq = 0, lookupTimer = 0;
+    function drawSuggestions(items, note) {
       list.replaceChildren();
-      wrap.classList.toggle('typing', !!input.value.trim());
-      var results = Logic.suggestAirports({ role: kind, query: input.value, chosen: { from: leg.from, to: leg.to }, legIndex: legIndex || 0, legs: state.legs, recent: recentAirports() });
-      if (!input.value.trim()) return;
-      results.slice(0, 8).forEach(function (airport) {
+      items.slice(0, 8).forEach(function (airport) {
         var li = node('li');
         li.setAttribute('role', 'option');
-        var button = makeButton(airport.ar + ' — ' + airport.code, '', function () { pickAirport(kind, airport.code, legIndex); });
+        var button = makeButton('', '', function () {
+          if (airport.remote) AirportSearch.remember(airport);
+          pickAirport(kind, airport.code, legIndex);
+        });
+        var name = node('span', 'sg-name', airport.ar);
+        if (airport.country) name.appendChild(node('small', 'sg-country', airport.country));
+        button.appendChild(name);
+        button.appendChild(node('bdi', 'sg-code', airport.code));
         li.appendChild(button);
         list.appendChild(li);
       });
+      if (note) list.appendChild(node('li', 'suggest-note', note));
+    }
+    function renderSuggestions() {
+      var query = input.value.trim(), seq = ++lookupSeq;
+      clearTimeout(lookupTimer);
+      list.replaceChildren();
+      wrap.classList.toggle('typing', !!query);
+      if (!query) return;
+      var local = Logic.suggestAirports({ role: kind, query: query, chosen: { from: leg.from, to: leg.to }, legIndex: legIndex || 0, legs: state.legs, recent: recentAirports() });
+      var waiting = query.length >= 2;
+      drawSuggestions(local, waiting && !local.length ? 'بدوّر على المطار…' : (local.length ? '' : 'اكتب حرفين على الأقل'));
+      if (!waiting) return;
+      lookupTimer = setTimeout(function () {
+        AirportSearch.find(query).then(function (found) {
+          if (seq !== lookupSeq || !list.isConnected) return;
+          var have = local.map(function (airport) { return airport.code; });
+          var opposite = kind === 'from' ? leg.to : leg.from;
+          var more = found.filter(function (airport) { return have.indexOf(airport.code) < 0 && airport.code !== opposite; })
+            .map(function (airport) { return { code: airport.code, ar: airport.ar, country: airport.country, remote: true }; });
+          var all = local.concat(more);
+          drawSuggestions(all, all.length ? '' : 'ملقيتش مطار بالاسم ده، جرّب اسم المدينة أو كود المطار');
+        }).catch(function () {
+          if (seq !== lookupSeq || !list.isConnected || local.length) return;
+          drawSuggestions(local, 'البحث عن المطارات مش متاح دلوقتي، جرّب تاني بعد لحظة');
+        });
+      }, 180);
     }
     input.addEventListener('input', renderSuggestions);
     input.addEventListener('focus', function () { wrap.classList.add('keyboard-open'); updateVisualViewport(); });
@@ -1510,6 +1550,7 @@
       card.appendChild(copy);
     });
     target.appendChild(group);
+    animateServiceGrid(group);
   }
 
   function showGreeting(first) {

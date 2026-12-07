@@ -1,0 +1,2 @@
+Icons: Microsoft Fluent Emoji (3D) - MIT - https://github.com/microsoft/fluentui-emoji
+anime.js 3.2.2 - MIT - https://github.com/juliangarnier/anime

@@ -5,7 +5,8 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  // Fixture only. Release builds must resolve airports through the airport-resolver service.
+  // Instant shortlist (popular routes + free-text understanding). Every other airport comes from the
+  // airport-resolver service through /api/public/website-chat/airports (see airport-search.js).
   return [
     { code: 'CAI', ar: 'القاهرة', city: 'cairo', aliases: ['القاهره', 'مطار القاهرة', 'كايرو'], popular: 'from' },
     { code: 'SPX', ar: 'سفنكس', city: 'cairo', aliases: ['مطار سفنكس', 'الجيزة', 'الجيزه'], popular: '' },
@@ -35,6 +36,23 @@
     { code: 'CMN', ar: 'الدار البيضاء', aliases: ['كازابلانكا'], popular: '' },
     { code: 'ATH', ar: 'أثينا', aliases: ['اثينا'], popular: '' },
     { code: 'MXP', ar: 'ميلانو', aliases: ['ميلان'], popular: '' },
-    { code: 'FRA', ar: 'فرانكفورت', aliases: [], popular: '' }
+    { code: 'FRA', ar: 'فرانكفورت', aliases: [], popular: '' },
+    { code: 'ELQ', ar: 'القصيم', aliases: ['قصيم', 'بريدة', 'بريده'], popular: '' },
+    { code: 'TUU', ar: 'تبوك', aliases: [], popular: '' },
+    { code: 'AHB', ar: 'أبها', aliases: ['ابها'], popular: '' },
+    { code: 'TIF', ar: 'الطائف', aliases: ['الطايف'], popular: '' },
+    { code: 'GIZ', ar: 'جازان', aliases: ['جيزان'], popular: '' },
+    { code: 'EAM', ar: 'نجران', aliases: [], popular: '' },
+    { code: 'HAS', ar: 'حائل', aliases: ['حايل'], popular: '' },
+    { code: 'YNB', ar: 'ينبع', aliases: [], popular: '' },
+    { code: 'AJF', ar: 'الجوف', aliases: ['سكاكا'], popular: '' },
+    { code: 'ABT', ar: 'الباحة', aliases: ['الباحه'], popular: '' },
+    { code: 'RAE', ar: 'عرعر', aliases: [], popular: '' },
+    { code: 'ATZ', ar: 'أسيوط', aliases: ['اسيوط'], popular: '' },
+    { code: 'HMB', ar: 'سوهاج', aliases: [], popular: '' },
+    { code: 'RMF', ar: 'مرسى علم', aliases: ['مرسي علم'], popular: '' },
+    { code: 'MUH', ar: 'مرسى مطروح', aliases: ['مرسي مطروح'], popular: '' },
+    { code: 'SHJ', ar: 'الشارقة', aliases: ['الشارقه'], popular: '' },
+    { code: 'SLL', ar: 'صلالة', aliases: ['صلاله'], popular: '' }
   ];
 });

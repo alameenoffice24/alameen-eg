@@ -523,6 +523,12 @@
     return next;
   }
 
+  // Airports returned by the resolver join the list so names and summaries work like built-in ones.
+  function addAirport(item) {
+    if (!item || !/^[A-Z]{3}$/.test(item.code || '') || !item.ar || airportByCode(item.code)) return;
+    AIRPORTS.push({ code: item.code, ar: String(item.ar), aliases: [], popular: '' });
+  }
+
   function airportName(code) {
     var airport = AIRPORTS.find(function (item) { return item.code === code; });
     return airport ? airport.ar : (code || '—');
@@ -595,7 +601,7 @@
     flightCount: flightCount, commandText: commandText, parseMenu: parseMenu, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
     daysInMonth: daysInMonth, saturdayWeekIndex: saturdayWeekIndex, clampCalendarMonth: clampCalendarMonth, calendarMonthGrid: calendarMonthGrid,
-    dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner,
+    dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, addAirport: addAirport, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner,
     serviceValue: serviceValue, serviceNumber: serviceNumber
   };
 });
