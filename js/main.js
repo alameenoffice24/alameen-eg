@@ -39,7 +39,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   whatsappTriggers.forEach(function (btn) {
     btn.addEventListener('click', function () {
-      window.open('https://wa.me/+201011212424', '_blank', 'noopener');
+      window.open('https://wa.me/201030008802', '_blank', 'noopener');
     });
   });
 

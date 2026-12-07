@@ -1355,7 +1355,7 @@
     var note = node('div', 'wait-note', 'الرقم بيوصل لموظف المكتب بس عشان يكلمك'); note.hidden = true;
     var actions = node('div', 'wait-actions');
     actions.appendChild(makeButton('📞 سيب رقمك', 'wait-btn wait-phone', function () { openPhoneForm(true); }));
-    var whatsapp = node('a', 'wait-btn wait-whatsapp', '💬 واتساب المكتب'); whatsapp.href = 'https://wa.me/201011212424'; whatsapp.target = '_blank'; whatsapp.rel = 'noopener noreferrer';
+    var whatsapp = node('a', 'wait-btn wait-whatsapp', '💬 واتساب المكتب'); whatsapp.href = 'https://wa.me/201030008802'; whatsapp.target = '_blank'; whatsapp.rel = 'noopener noreferrer';
     actions.appendChild(whatsapp);
     actions.appendChild(makeButton('إلغاء والرجوع للقايمة', 'wait-btn wait-cancel', function () {
       if (!window.confirm('تلغي انتظار الموظف وترجع للقايمة؟')) return;
