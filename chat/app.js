@@ -513,7 +513,7 @@
     var art = node('span', 'service-icon service-icon-' + key), img = node('img');
     art.dataset.serviceIcon = key;
     art.setAttribute('aria-hidden', 'true');
-    img.src = 'icons/svc-' + (SERVICE_ICONS.indexOf(String(key)) >= 0 ? key : '9') + '.webp?v=20261207-1';
+    img.src = 'icons/svc-' + (SERVICE_ICONS.indexOf(String(key)) >= 0 ? key : '9') + '.webp?v=20261207-2';
     img.alt = ''; img.width = 64; img.height = 64; img.decoding = 'async';
     art.appendChild(img);
     return art;
