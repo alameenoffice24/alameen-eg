@@ -586,7 +586,7 @@
     if (withPrompt) addBot(COPY.say(kind));
     var wrap = panel(kind === 'from' ? 'اختار مطار المغادرة' : 'اختار مطار الوصول'); wrap.classList.add('airport-picker');
     var leg = legIndex == null ? state : state.legs[legIndex];
-    var popular = Logic.suggestAirports({ role: kind, query: '', chosen: { from: leg.from, to: leg.to }, legIndex: legIndex || 0, legs: state.legs, recent: recentAirports() }).slice(0, 8);
+    var popular = Logic.suggestAirports({ role: kind, query: '', chosen: { from: leg.from, to: leg.to }, legIndex: legIndex || 0, legs: state.legs, recent: recentAirports() }).slice(0, 9);
     var quick = chips(popular.map(function (airport) {
       return { label: airport.ar, value: airport.code, emoji: kind === 'from' ? '🛫' : '🛬' };
     }), function (option) { pickAirport(kind, option.value, legIndex); }, { label: kind === 'from' ? 'مطار المغادرة' : 'مطار الوصول', value: leg[kind] });
@@ -599,10 +599,11 @@
     input.setAttribute('aria-autocomplete', 'list');
     var list = node('ul', 'suggest');
     list.setAttribute('role', 'listbox');
-    box.appendChild(list);
+    // Owner 2026-12-08: the step being answered owns the screen — search on top, every city visible.
     box.appendChild(input);
-    wrap.appendChild(quick);
+    box.appendChild(list);
     wrap.appendChild(box);
+    wrap.appendChild(quick);
     dock.insertBefore(wrap, quickAccess);
 
     var lookupSeq = 0, lookupTimer = 0;
@@ -733,14 +734,15 @@
       if (index >= 2) row.appendChild(makeButton('احذف الرحلة', 'remove-leg', function () { ['from', 'to', 'date'].forEach(function (field) { dropAnswer(legKey(leg, field)); }); state.legs.splice(index, 1); renumberLegAnswers(); wrap.remove(); showMultiLegManager(); }));
       wrap.appendChild(row);
     });
+    wrap.appendChild(node('p', 'multi-hint', state.legs.length < 6 ? 'لو عندك رحلة كمان دوس «زوّد رحلة». لو دي كل رحلاتك دوس «دي كل رحلاتي».' : 'لو دي كل رحلاتك دوس «دي كل رحلاتي».'));
     var actions = node('div', 'actions');
     if (state.legs.length < 6) actions.appendChild(makeButton('+ زوّد رحلة', 'add-leg', function () {
       answer('multi-add', 'زوّد رحلة'); state.legs.push(ensureLeg({ from: null, to: null, date: null })); wrap.remove();
       showMultiAirport(state.legs.length - 1, 'from', true);
     }));
-    actions.appendChild(makeButton('كمّل لعدد المسافرين', 'btn-primary', function () {
+    actions.appendChild(makeButton('✓ دي كل رحلاتي', 'btn-primary', function () {
       var last = state.legs[state.legs.length - 1]; state.from = state.legs[0].from; state.to = last.to; state.date = state.legs[0].date;
-      answer('multi-continue', 'كمّل لعدد المسافرين'); wrap.remove(); completeStep('multiLeg', 'pax');
+      answer('multi-continue', 'دي كل رحلاتي'); wrap.remove(); completeStep('multiLeg', 'pax');
     }));
     wrap.appendChild(actions); log.appendChild(wrap); scrollLog();
   }

@@ -90,7 +90,7 @@
     function fallback() { box.textContent = '✈️'; box.classList.add('none'); }
     if (c && (' ' + (root.AIRLINE_LOGOS || '') + ' ').indexOf(' ' + c + ' ') >= 0) {
       var img = node('img'); img.alt = ''; img.width = 34; img.height = 34; img.decoding = 'async'; img.loading = 'lazy';
-      img.addEventListener('error', fallback); img.src = 'airline-logos/' + c + '.png'; box.appendChild(img);
+      img.addEventListener('error', fallback); img.src = 'airline-logos/' + c + '.png?v=20261208t'; box.appendChild(img);
     } else fallback();
     return box;
   }

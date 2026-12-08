@@ -450,3 +450,20 @@ body.embedded{padding:0;display:block;background:var(--paper)}
 @media(max-height:720px){.dock{padding-top:5px;gap:5px}.quick-access{padding-block:3px 5px}.dock-chips .chip{min-height:38px}.summary{gap:4px 6px;padding:6px 8px}.summary .panel-title{line-height:1.2;margin:0}.summary .mini-route{min-height:42px}.summary .sum-row{min-height:32px;padding-block:2px}.summary .start-search{min-height:42px}}
 @media(max-width:350px){.app.results-mode .log{padding-inline:4px}.results{gap:4px}.flight-card{padding-inline:5px}.fl-row{grid-template-columns:minmax(0,1fr) 37px minmax(0,1fr)}.fl-clock{font-size:12.5px}.fl-airport{font-size:10px}.fl-mid{font-size:7px}.fc-head .fc-price{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.ca-wing,.ca-spark,.sa-plane,.sa-dot,.av-eyes{animation:none!important}}
+
+/* 2026-12-08 owner: the airport step owns the screen — search on top, all cities in a grid, no inner scroll */
+.airport-picker>.chips{max-height:none;overflow:visible;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.airport-picker>.chips .chip{width:100%;min-height:48px;justify-content:center;padding:6px 4px;font-size:15px}
+.airport-picker .search-box{flex:none;min-height:0}
+.airport-picker .field{min-height:48px;font-size:16px}
+.airport-picker.typing .suggest{max-height:calc(var(--vvh) - 230px)}
+.app:has(.dock>.airport-picker) .quick-access{display:none}
+.multi-hint{margin:2px 2px 0;font-size:13px;line-height:1.6;color:var(--muted);font-weight:600}
+@media(max-height:600px){.airport-picker>.chips{display:flex;max-height:52px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden}.airport-picker>.chips .chip{width:auto}}
+/* 2026-12-08 owner: airline logos bigger and clearer (logo files trimmed of empty margins; wide box fits wide logos) */
+.al-logo{width:52px;height:38px;border-radius:9px}
+.al-logo img{padding:2px}
+.fc-head{grid-template-columns:52px minmax(0,1fr);grid-template-rows:38px auto}
+.fc-head .al-logo{width:52px;height:38px;border-radius:9px}
+.fc-head .fc-airline{font-size:12px}
+.rx-option .al-logo{width:50px;height:34px;border-radius:9px}
