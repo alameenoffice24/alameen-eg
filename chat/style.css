@@ -467,3 +467,20 @@ body.embedded{padding:0;display:block;background:var(--paper)}
 .fc-head .al-logo{width:52px;height:38px;border-radius:9px}
 .fc-head .fc-airline{font-size:12px}
 .rx-option .al-logo{width:50px;height:34px;border-radius:9px}
+/* 2026-12-08 owner: sticky filter bar above the results; choices open right under it */
+.rx-anchor{height:0}
+.rx-quickbar{position:sticky;top:0;z-index:6;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px;padding:6px;border-radius:14px;background:#fff;box-shadow:0 6px 14px -8px #0b1f3a55}
+.rx-quickbar::-webkit-scrollbar{display:none}
+.rx-fchip{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:36px;border:1.5px solid var(--navy3);background:#fff;color:var(--navy2);border-radius:999px;padding:3px 11px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap}
+.rx-fchip.on{background:var(--navy2);border-color:var(--navy2);color:#fff}
+.rx-fchip.open{border-color:var(--gold);box-shadow:0 0 0 3px #d9a93c40}
+.rx-fchip .rx-x{font-size:11px;background:#ffffff33;border-radius:50%;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center}
+.rx-fchip.rx-clear{border-color:#b85836;color:#843617}
+.rx-fchip:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.rx-drawer{animation:none;padding:10px}
+.result-count{font-size:12.5px;font-weight:800;color:var(--navy2);line-height:1.6}
+.rx-bottom{border-top:0;padding-top:2px}
+.rx-quickbar{gap:4px;padding:5px}
+.rx-fchip{padding:3px 8px;font-size:12px;gap:3px;min-height:34px}
+.rx-fchip .rx-x{width:16px;height:16px;font-size:10px}
+.app.results-mode .rx-quickbar{top:-7px;border-radius:0 0 14px 14px}

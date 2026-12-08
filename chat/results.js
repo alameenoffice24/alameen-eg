@@ -4,7 +4,7 @@
   'use strict';
   var PAGE = 5, AIRLINES_PER_PAGE = 8;
   var BUCKET_EMOJI = ['🌙', '🌌', '🌅', '🌤️', '☀️', '🌇', '🌆', '🌃', '🌙'];
-  var FOOT_EMOJI = { '0': '↩️', '8': '⬅️', '9': '⚙️', '00': '🏠', '#': '👤' };
+  var FOOT_EMOJI = { '0': '↩️', '8': '⬅️', '9': '✕', '00': '🏠', '#': '👤' };
 
   function node(tag, className, text) { var el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; }
   /* Same text, but a date keeps its year-month-day order inside an Arabic line. */
@@ -130,11 +130,13 @@
     var Logic = root.Logic, results = opts.results, state = opts.state;
     var month = Logic.legMonth(results[0] && results[0].legs && results[0].legs[0]);
     var trip = state.tripType;
-    var view = { filters: Logic.emptyFilters(), sort: 'recommended', shown: Logic.firstPage(results), panel: 'menu', airlinePage: 0, leg: 0, combined: false, back: null };
+    // Owner 2026-12-08: filters live in a small sticky bar ABOVE the results; a choice list opens right under it.
+    var view = { filters: Logic.emptyFilters(), sort: 'recommended', shown: Logic.firstPage(results), panel: 'closed', airlinePage: 0, leg: 0, combined: false, back: null };
     var section = node('section', 'result-experience');
     var head = node('div', 'rx-head'), note = node('div', 'rx-note'), quick = node('div', 'rx-quickbar'), list = node('div', 'results'), more = button('rx-more', function () { view.shown += PAGE; renderList(); });
-    var count = node('div', 'result-count'), menu = node('div', 'rx-menu');
-    [head, note, count, quick, list, more, menu].forEach(function (el) { section.appendChild(el); });
+    var count = node('div', 'result-count'), menu = node('div', 'rx-menu rx-drawer'), anchor = node('div', 'rx-anchor'), foot = node('div', 'rx-foot rx-bottom');
+    menu.hidden = true;
+    [head, anchor, quick, menu, count, note, list, more, foot].forEach(function (el) { section.appendChild(el); });
     count.setAttribute('role', 'status');
 
     function dirty() { return Logic.filtersActive(view.filters) || view.sort !== 'recommended'; }
@@ -144,10 +146,6 @@
       head.appendChild(node('strong', 'rx-title', Logic.filtersActive(view.filters) ? Logic.filteredHeading(view.filters, results, month) : h.title));
       h.lines.forEach(function (l) { head.appendChild(dated('div', 'rx-line', l)); });
       if (!dirty()) head.appendChild(node('div', 'rx-line rx-count', h.count));
-      var tools = node('div', 'rx-tools');
-      var jump = button('rx-jump', function () { menu.scrollIntoView({ block: 'end', behavior: 'smooth' }); }); jump.textContent = '⚙️ فلترة وترتيب'; tools.appendChild(jump);
-      if (dirty()) { var reset = button('rx-jump', resetAll); reset.textContent = '↩️ أول نتائج البحث'; tools.appendChild(reset); }
-      head.appendChild(tools);
     }
     function renderList() {
       var out = Logic.viewResults(results, view);
@@ -155,28 +153,59 @@
       out.list.slice(0, view.shown).forEach(function (f) { list.appendChild(card(f, opts.pick, state)); });
       note.textContent = out.note || ''; note.hidden = !out.note;
       var seen = Math.min(view.shown, out.list.length), left = out.list.length - seen;
-      count.textContent = out.list.length ? 'ظاهر ' + seen + ' من ' + Logic.flightCount(out.list.length) : 'ما لقيناش رحلات بالفلتر ده.';
+      var tags = activeTags().map(function (t) { return t.text; });
+      count.textContent = out.list.length ? Logic.flightCount(out.list.length) + (tags.length ? ' · ' + tags.join(' · ') : '') + (left > 0 ? ' — ظاهر ' + seen : '') : 'ما لقيناش رحلات بالفلتر ده.';
       more.hidden = left <= 0; more.textContent = '➕ عرض ' + Math.min(PAGE, left) + ' كمان (باقي ' + left + ')';
+    }
+    function timingActive() { var f = view.filters; return !!(f.outbound || f.ret || Object.keys(f.legs).length); }
+    function timingPanel() { return trip === 'roundtrip' ? 'timing' : trip === 'multicity' ? 'legs' : 'out'; }
+    function activeTags() {
+      var f = view.filters, tags = [];
+      if (f.airlines.length) tags.push({ text: Logic.airlineList(results).filter(function (a) { return f.airlines.indexOf(a.key) >= 0; }).map(function (a) { return a.name; }).join(' + ') });
+      if (f.stops) tags.push({ text: f.stops === 'direct' ? 'مباشر' : 'ترانزيت' });
+      if (f.outbound) tags.push({ text: (trip === 'roundtrip' ? 'الذهاب ' : '') + Logic.bucketLabel(f.outbound, month) });
+      if (f.ret) tags.push({ text: 'العودة ' + Logic.bucketLabel(f.ret, month) });
+      Object.keys(f.legs).forEach(function (i) { tags.push({ text: 'الرحلة ' + (Number(i) + 1) + ' ' + Logic.bucketLabel(f.legs[i], month) }); });
+      if (view.sort === 'price') tags.push({ text: 'الأرخص الأول' });
+      if (view.sort === 'depart') tags.push({ text: 'الأبكر الأول' });
+      return tags;
     }
     function renderQuickbar() {
       quick.textContent = '';
-      var jump = button('rx-quick-filter', function () { menu.scrollIntoView({ block: 'end', behavior: 'smooth' }); });
-      jump.textContent = '⚙️ فلترة'; quick.appendChild(jump);
-      [['recommended', 'الأصلي'], ['price', 'الأقل سعرًا'], ['depart', 'الأبكر']].forEach(function (s) {
-        var b = button('rx-sort' + (view.sort === s[0] ? ' on' : ''), function () { view.sort = s[0]; changed(); });
-        b.textContent = s[1]; b.dataset.sort = s[0]; b.setAttribute('aria-pressed', view.sort === s[0] ? 'true' : 'false'); quick.appendChild(b);
+      var f = view.filters, chipsDef = [];
+      if (Logic.airlineList(results).length > 1) chipsDef.push({ k: 'airline', label: '✈️ الشركة', on: f.airlines.length > 0,
+        tap: function () { view.airlinePage = 0; toggle('airline'); }, clear: function () { f.airlines = []; } });
+      chipsDef.push({ k: 'timing', label: '🕒 التوقيت', on: timingActive(),
+        tap: function () { view.combined = false; toggle(timingPanel()); }, clear: function () { f.outbound = null; f.ret = null; f.legs = {}; } });
+      if (Logic.hasMixedStops(results)) chipsDef.push({ k: 'direct', label: '🟢 مباشر', on: f.stops === 'direct',
+        tap: function () { f.stops = 'direct'; changed(); }, clear: function () { f.stops = null; } });
+      chipsDef.push({ k: 'price', label: '💰 الأرخص', on: view.sort === 'price', tap: function () { view.sort = 'price'; changed(); }, clear: function () { view.sort = 'recommended'; } });
+      chipsDef.push({ k: 'depart', label: '⏰ الأبكر', on: view.sort === 'depart', tap: function () { view.sort = 'depart'; changed(); }, clear: function () { view.sort = 'recommended'; } });
+      chipsDef.forEach(function (c) {
+        var open = view.panel !== 'closed' && ((c.k === 'airline' && view.panel === 'airline') || (c.k === 'timing' && ['timing', 'legs', 'leg', 'out', 'ret'].indexOf(view.panel) >= 0));
+        var b = button('rx-fchip' + (c.on ? ' on' : '') + (open ? ' open' : ''), function () { if (c.on) { c.clear(); view.back = null; changed(); } else c.tap(); });
+        b.dataset.filter = c.k; b.setAttribute('aria-pressed', c.on ? 'true' : 'false');
+        b.appendChild(node('span', '', c.label));
+        if (c.on) { var x = node('span', 'rx-x', '✕'); x.setAttribute('aria-label', 'شيل الفلتر'); b.appendChild(x); }
+        quick.appendChild(b);
       });
+      if (activeTags().length >= 2) { var all = button('rx-fchip rx-clear', resetAll); all.textContent = '↩️ مسح الكل'; quick.insertBefore(all, quick.firstChild); }
     }
-    function render() { renderHead(); renderList(); renderQuickbar(); renderMenu(); }
+    function renderFoot() {
+      foot.textContent = '';
+      [['00', 'القائمة الرئيسية', opts.menu], ['#', 'موظف', opts.staff, 'staff']].forEach(function (i) { foot.appendChild(option(i[0], i[1], i[2], i[3], { emoji: FOOT_EMOJI[i[0]] })); });
+    }
+    function render() { renderHead(); renderList(); renderQuickbar(); renderMenu(); renderFoot(); }
     function changed() {
-      view.shown = dirty() ? PAGE : Logic.firstPage(results); view.panel = 'menu';
+      view.shown = dirty() ? PAGE : Logic.firstPage(results); view.panel = 'closed';
       if (opts.preserveScroll) opts.preserveScroll(render); else render();
-      head.classList.remove('pop'); void head.offsetWidth; head.classList.add('pop');
       if (opts.mood) opts.mood();
-      opts.scrollTo(section);
+      opts.scrollTo(anchor, false, 0);                 // the bar stays on top; refreshed results start right under it
     }
     function resetAll() { view.filters = Logic.emptyFilters(); view.sort = 'recommended'; view.back = null; changed(); }
-    function open(panelName) { view.panel = panelName; renderMenu(); opts.scrollTo(menu, true); }
+    function open(panelName) { view.panel = panelName; renderMenu(); renderQuickbar(); opts.scrollTo(anchor, false, 0); }
+    function close() { view.panel = 'closed'; renderMenu(); renderQuickbar(); }
+    function toggle(panelName) { if (view.panel === panelName) close(); else open(panelName); }
 
     function option(num, label, handler, className, extra) {
       var b = button('rx-option' + (className ? ' ' + className : ''), handler);
@@ -191,7 +220,7 @@
       return b;
     }
     function buildOptions() {
-      var title = '', items = [], f = view.filters, p = view.panel;
+      var title = '', items = [], f = view.filters, p = view.panel === 'closed' ? 'menu' : view.panel;
       if (p === 'menu') {
         title = 'تقدر تشوف أكتر من اختيار من نفس النتائج:';
         if (Logic.airlineList(results).length > 1) items.push(['11', 'حسب شركة الطيران', function () { view.airlinePage = 0; open('airline'); }, f.airlines.length ? 'on' : '', { emoji: '✈️' }]);
@@ -234,34 +263,32 @@
     }
     function footerItems() {
       var items = [];
-      if (view.panel !== 'menu') {
+      if (view.panel !== 'closed' && view.panel !== 'menu') {
+        var prev = view.panel === 'leg' ? 'legs' : (view.panel === 'out' || view.panel === 'ret') && trip === 'roundtrip' ? 'timing' : null;
+        if (prev) items.push(['8', 'رجوع', function () { open(prev); }]);
+        items.push(['9', 'اقفل', close]);
         items.push(['0', 'الرجوع لأول نتائج البحث', resetAll]);
-        items.push(['8', 'رجوع للخطوة السابقة', function () { open(view.panel === 'leg' ? 'legs' : (view.panel === 'out' || view.panel === 'ret') && trip === 'roundtrip' ? 'timing' : 'menu'); }]);
-        items.push(['9', 'رجوع لقايمة الفلاتر', function () { open('menu'); }]);
       } else if (dirty()) {
         items.push(['0', 'الرجوع لأول نتائج البحث', resetAll]);
         if (view.back) items.push(['8', view.back === 'airline' ? 'رجوع لقايمة شركات الطيران' : 'رجوع لقايمة التوقيتات', function () { open(view.back === 'airline' ? 'airline' : trip === 'roundtrip' ? 'timing' : view.back === 'legs' ? 'legs' : 'out'); }]);
       }
-      items.push(['00', 'القائمة الرئيسية', opts.menu]);
-      items.push(['#', 'موظف', opts.staff, 'staff']);
+      if (view.panel === 'closed') { items.push(['00', 'القائمة الرئيسية', opts.menu]); items.push(['#', 'موظف', opts.staff, 'staff']); }
       items.forEach(function (i) { i[4] = { emoji: FOOT_EMOJI[i[0]] }; });
       return items;
     }
     function renderMenu() {
       menu.textContent = '';
+      menu.hidden = view.panel === 'closed' || view.panel === 'menu';
+      if (menu.hidden) return;
       var built = buildOptions();
       menu.dataset.panel = view.panel;
       menu.appendChild(node('strong', 'rx-menu-title', built.title));
       var grid = node('div', 'rx-grid' + (view.panel === 'menu' ? ' two' : ''));
       built.items.forEach(function (i, n) { var b = option(i[0], i[1], i[2], i[3], i[4]); b.style.animationDelay = Math.min(n * 45, 360) + 'ms'; grid.appendChild(b); });
       menu.appendChild(grid);
-      if (view.panel === 'menu') {
-        var codes = Logic.viewResults(results, view).list.slice(0, 2).map(function (r) { return r.flightNo; });
-        if (codes.length) menu.appendChild(node('div', 'rx-hint', 'ابعت كود الرحلة اللي اخترتها — مثلاً: ' + codes.join(' أو ')));
-      }
-      var foot = node('div', 'rx-foot');
-      footerItems().forEach(function (i) { foot.appendChild(option(i[0], i[1], i[2], i[3], i[4])); });
-      menu.appendChild(foot);
+      var mfoot = node('div', 'rx-foot');
+      footerItems().forEach(function (i) { mfoot.appendChild(option(i[0], i[1], i[2], i[3], i[4])); });
+      menu.appendChild(mfoot);
     }
     /* Typing the original numbers or a flight code in the bottom box works like the bot. Returns the action, or null. */
     function command(text) {
@@ -273,7 +300,7 @@
       return hit ? hit[2] : null;
     }
     render();
-    return { el: section, initial: quick, command: command, retire: function () { menu.hidden = true; quick.hidden = true; head.querySelector('.rx-tools').hidden = true; } };
+    return { el: section, initial: quick, command: command, retire: function () { menu.hidden = true; quick.hidden = true; foot.hidden = true; } };
   }
 
   root.ResultsView = { create: create, card: card, logoCode: logoCode };
