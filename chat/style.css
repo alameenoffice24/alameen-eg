@@ -351,14 +351,9 @@ button{font-family:inherit}
 @keyframes svcFloat{50%{transform:translateY(-3px)}}
 .service-card-2{--svc-glow:#cdeeff}.service-card-3{--svc-glow:#d5f2da}.service-card-4{--svc-glow:#d6e4ff}.service-card-5{--svc-glow:#e7dcff}.service-card-6{--svc-glow:#ffe3b8}.service-card-7{--svc-glow:#fff0b3}.service-card-8{--svc-glow:#ffefad}.service-card-9{--svc-glow:#ffdcd2}.service-card-10{--svc-glow:#f4e3b0}
 .service-card-3 img{animation-delay:-.4s}.service-card-4 img{animation-delay:-.8s}.service-card-5 img{animation-delay:-1.2s}.service-card-6 img{animation-delay:-1.6s}.service-card-7 img{animation-delay:-2s}.service-card-8 img{animation-delay:-2.4s}.service-card-9 img{animation-delay:-2.8s}.service-card-10 img{animation-delay:-3.2s}
-.service-grid .service-card-1,.service-grid .service-card-staff{grid-column:1/-1;flex-direction:row;justify-content:center;gap:10px;padding:5px 14px}
-.service-grid .service-card-1{min-height:52px;color:#fff;border-color:#1d3a66;background:linear-gradient(125deg,var(--navy) 0%,var(--navy3) 100%)}
-.service-grid .service-card-1:hover{background:linear-gradient(125deg,var(--navy) 0%,var(--navy3) 100%)}
-.service-card-1 .service-icon{width:40px;height:40px}.service-card-1 img{animation:svcFly 4.2s ease-in-out infinite}
-@keyframes svcFly{0%,100%{transform:translate(0,0) rotate(0)}50%{transform:translate(-3px,-3px) rotate(-5deg)}}
-.service-card-1 .service-label{font-size:15px;color:#fff}.service-card-1 .service-number{color:var(--gold2)}
-.service-grid .service-card-1::after{inset:0;height:auto;background:linear-gradient(105deg,transparent 35%,#ffffff2e 50%,transparent 65%);transform:translateX(120%);animation:svcShine 4.5s ease-in-out infinite}
-@keyframes svcShine{0%,55%{transform:translateX(120%)}100%{transform:translateX(-120%)}}
+.service-grid .service-card-staff{grid-column:1/-1;flex-direction:row;justify-content:center;gap:10px;padding:5px 14px}
+.service-card-1{--svc-glow:#d6e4ff}
+.service-grid .service-card-10{grid-column:2}
 .service-grid .service-card-staff{min-height:44px;border-color:#d9b45a;background:linear-gradient(125deg,#fff8e4,#f6e3ac)}
 .service-card-staff .service-icon{width:28px;height:28px}.service-card-staff .service-label{font-size:13px}
 /* the quick-access bar repeats the same choices: hide it while the full menu is the last thing shown */
@@ -368,8 +363,8 @@ button{font-family:inherit}
 .service-grid .chip.selected::before{position:absolute;top:6px;inset-inline-end:9px;margin:0;z-index:2}
 .service-grid .chip.selected .service-number{background:var(--gold2);color:var(--navy)}
 @media (max-width:360px){.service-grid{gap:5px}.service-label{font-size:11px}}
-@media (max-height:700px){.app:has(.log>.service-grid:last-child) .top{padding-block:6px}.app:has(.log>.service-grid:last-child) .avatar{width:40px;height:40px}.service-grid{gap:5px}.service-grid .chip{min-height:64px;padding-block:4px;gap:1px}.service-icon{width:28px;height:28px}.service-grid .service-card-1{min-height:44px}.service-card-1 .service-icon{width:32px;height:32px}.service-grid .service-card-staff{min-height:40px}}
-@media (prefers-reduced-motion:reduce){.service-icon img,.service-grid .service-card-1::after{animation:none!important}}
+@media (max-height:700px){.app:has(.log>.service-grid:last-child) .top{padding-block:6px}.app:has(.log>.service-grid:last-child) .avatar{width:40px;height:40px}.service-grid{gap:5px}.service-grid .chip{min-height:64px;padding-block:4px;gap:1px}.service-icon{width:28px;height:28px}.service-grid .service-card-staff{min-height:40px}}
+@media (prefers-reduced-motion:reduce){.service-icon img{animation:none!important}}
 .bubble .chat-line{unicode-bidi:plaintext;text-align:right;min-height:.6em}
 .line-options{display:flex;flex-direction:column;gap:7px;align-self:stretch}
 .line-options .chip{width:100%;text-align:right;border-radius:16px;font-size:14px}
