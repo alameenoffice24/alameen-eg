@@ -1,0 +1,2 @@
+/* Airline logos copied from the office panel's local set; only carriers sold in this market. Others show a plane badge. */
+window.AIRLINE_LOGOS = '3L 3U 5W 6E 8U A3 AA AC AF AH AI AT AY AZ BA CA CY CZ DL E5 EK ET EW EY F3 FB FR FZ G9 GF HU HY IA IB IX IY J2 J4 J9 KC KL KQ KU LH LO LX ME MS MU NE NP OA OS OV PC PK QR QU RB RJ RO RQ RX SD SK SM SN SQ SU SV TG TK TP TU U2 UA UJ UL UX VF VY W5 W6 WY XQ XY';
