@@ -206,8 +206,8 @@
         return true;
       })
       .slice(-40).map(function (bubble) {
-        return { role: bubble.parentNode.classList.contains('me') ? 'customer' : 'bot', text: (bubble.innerText || '').slice(0, 300) };
-      });
+        return { role: bubble.parentNode.classList.contains('me') ? 'customer' : 'bot', text: (bubble.innerText || '').trim().slice(0, 300) };
+      }).filter(function (item) { return item.text; });
   }
   root.ChatVisibleTranscript = visibleTranscript;
   RealHandoffTransport.prototype.requestHandoff = function (payload) {
