@@ -195,6 +195,21 @@
         return root.ChatProof.solve(c.token, c.bits).then(function (proof) { headers['X-Chat-Proof'] = proof; return headers; });
       }, function () { return headers; });
   };
+  function visibleTranscript(log) {
+    return Array.prototype.slice.call(log.querySelectorAll('.msg.me > .bubble, .msg.bot > .bubble'))
+      .filter(function (bubble) {
+        if (!bubble.getClientRects().length || bubble.closest('[hidden], [aria-hidden="true"]')) return false;
+        for (var el = bubble; el; el = el.parentElement) {
+          var style = root.getComputedStyle(el);
+          if (style.visibility === 'hidden' || style.visibility === 'collapse' || style.opacity === '0') return false;
+        }
+        return true;
+      })
+      .slice(-40).map(function (bubble) {
+        return { role: bubble.parentNode.classList.contains('me') ? 'customer' : 'bot', text: (bubble.innerText || '').slice(0, 300) };
+      });
+  }
+  root.ChatVisibleTranscript = visibleTranscript;
   RealHandoffTransport.prototype.requestHandoff = function (payload) {
     var self = this;
     var body = Object.assign({}, payload, { visitor_id: this.visitorId, service: 'flight' });

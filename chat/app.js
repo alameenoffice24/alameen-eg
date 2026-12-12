@@ -1442,6 +1442,7 @@
         var pending = staffLocalEchoes[item.text] || 0;
         if (pending) { staffLocalEchoes[item.text] = pending - 1; return; }
         addMe(String(item.text));
+      } else if (sender === 'system' && item.source === 'staff_handoff') { addBot({ text: String(item.text) });
       } else if (sender === 'staff' || sender === 'admin') { stopWaiting(); addStaff(String(item.text), staffAgent || 'موظف مكتب الأمين'); }
     });
     if (changed && staffMode !== 'bot') storeHandoff();
@@ -1529,6 +1530,7 @@
   // and staff messages continue in the main log and through the bottom composer.
   function runHandoff(payload, said) {
     if (handoffActive) return;
+    payload = Object.assign({}, payload, { transcript: window.ChatVisibleTranscript(log) });
     handoffActive = true; staffLastActivityAt = Date.now(); searchPending = false; clearTimeout(nudgeTimer); nudgeShown = true;
     leaveResultsForStaff();
     Events.track('handoff_open', { service: state.service || 'none' }); if (said) addBot(said);
