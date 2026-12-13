@@ -1430,6 +1430,11 @@
     updateStaffUi('bot', '');
     if (showGreetingNow) { showGreeting(true); resetSilence(); }
   }
+  // The assistant path already showed this reply; polling must not show it a second time (Codex review 12-13).
+  function botTextShown(text) {
+    var want = String(text || '').replace(/\s+/g, ' ').trim();
+    return Array.prototype.some.call(log.querySelectorAll('.msg.bot > .bubble'), function (b) { return String(b.innerText || '').replace(/\s+/g, ' ').trim() === want; });
+  }
   function conversationKey(item) { return String(item.id || item.channel_message_id || [item.direction, item.sender_type, item.created_at, item.text].join('|')); }
   function renderStaffConversation(items) {
     var changed = false;
@@ -1442,7 +1447,7 @@
         var pending = staffLocalEchoes[item.text] || 0;
         if (pending) { staffLocalEchoes[item.text] = pending - 1; return; }
         addMe(String(item.text));
-      } else if (sender === 'system' && item.source === 'staff_handoff') { addBot({ text: String(item.text) });
+      } else if (sender === 'system' && item.source === 'staff_handoff') { if (!botTextShown(String(item.text))) addBot({ text: String(item.text) });
       } else if (sender === 'staff' || sender === 'admin') { stopWaiting(); addStaff(String(item.text), staffAgent || 'موظف مكتب الأمين'); }
     });
     if (changed && staffMode !== 'bot') storeHandoff();
