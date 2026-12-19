@@ -1183,17 +1183,30 @@
     return Logic.serviceValue(row.num);
   }
   function dropLineOptions() { Array.prototype.forEach.call(log.querySelectorAll('.line-options'), function (el) { el.remove(); }); }
-  function showAssistantText(text) {
-    if (Logic.looksLikeMainMenu(text)) { state = freshState(); clearAnswers(); showGreeting(false); return; }
-    dropLineOptions();
+  function appendAssistantBubble(lines) {
+    if (!lines.length) return;
     var msg = node('div', 'msg bot'), bubble = node('div', 'bubble');
-    String(text).split('\n').forEach(function (raw) {
+    lines.forEach(function (raw) {
       var line = node('div', 'chat-line'), m = /^\s*(\d{1,3}|#)\s*-\s*(.*)$/.exec(raw);
       if (m) { line.appendChild(node('bdi', '', m[1] + '-')); line.appendChild(document.createTextNode(' ' + m[2])); } else line.textContent = raw;
       bubble.appendChild(line);
     });
-    msg.appendChild(bubble); log.appendChild(msg); lastBotAt = Date.now(); happy();
-    var rows = Logic.parseMenu(text);
+    msg.appendChild(bubble); log.appendChild(msg);
+  }
+  function showAssistantText(text) {
+    text = Logic.stripWhatsAppBold(text);
+    if (Logic.looksLikeMainMenu(text)) { state = freshState(); clearAnswers(); showGreeting(false); return; }
+    dropLineOptions();
+    var parsed = Logic.parseResultsText(text);
+    if (parsed) {
+      appendAssistantBubble(parsed.intro);
+      var cards = node('div', 'results assistant-results');
+      parsed.flights.forEach(function (flight) { cards.appendChild(ResultsView.card(flight, function (chosen) { botSay(chosen.flightNo, chosen.flightNo); }, null)); });
+      log.appendChild(cards);
+      appendAssistantBubble(parsed.tail);
+    } else appendAssistantBubble(String(text).split('\n'));
+    lastBotAt = Date.now(); happy();
+    var rows = parsed ? Logic.parseMenu(parsed.tail.join('\n'), true) : Logic.parseMenu(text);
     if (rows.length) {
       var box = node('div', 'line-options');
       rows.forEach(function (row) { box.appendChild(makeChip({ label: row.num + '- ' + row.label, emoji: '👌', value: row.num }, function () { box.remove(); botSay(row.num, row.num + '- ' + row.label); })); });

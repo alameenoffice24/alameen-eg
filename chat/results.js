@@ -101,7 +101,7 @@
     head.appendChild(logo(flight.airlineCode, flight.airline));
     var airline = node('strong', 'fc-airline'); airline.appendChild(node('bdi', '', flight.airline)); head.appendChild(airline);
     head.appendChild(node('bdi', 'code', flight.flightNo));
-    var price = node('div', 'fc-price'); price.appendChild(node('span', 'fc-money', '💰')); price.appendChild(node('bdi', '', flight.priceText)); head.appendChild(price);
+    if (flight.priceText) { var price = node('div', 'fc-price'); price.appendChild(node('span', 'fc-money', '💰')); price.appendChild(node('bdi', '', flight.priceText)); head.appendChild(price); }
     el.appendChild(head);
     var legs = flight.legs || [];
     el.dataset.legCount = String(legs.length);

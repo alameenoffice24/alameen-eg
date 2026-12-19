@@ -459,10 +459,62 @@
     return '🔍 نتايج مفلترة' + (parts.length ? ' — ' + parts.join(' | ') : '');
   }
   function commandText(value) { return normalizeAr(String(value || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); })).replace(/\s+/g, ''); }
+  /* WhatsApp bold is presentation, not copy. Only complete pairs are removed. */
+  function stripWhatsAppBold(text) {
+    return String(text == null ? '' : text).replace(/\*([^*\r\n]+)\*/g, '$1');
+  }
+  function resultAirlineCode(name) {
+    var names = [['flynas', 'XY'], ['flyadeal', 'F3'], ['Saudia', 'SV'], ['EgyptAir', 'MS'], ['Nile Air', 'NP'], ['Nesma', 'NE'], ['Air Cairo', 'SM'], ['Emirates', 'EK'], ['Qatar', 'QR'], ['flydubai', 'FZ'], ['Air Arabia', 'G9'], ['العربية للطيران', 'G9'], ['Jazeera', 'J9'], ['Kuwait Airways', 'KU'], ['Gulf Air', 'GF'], ['Oman Air', 'WY'], ['Royal Jordanian', 'RJ'], ['Middle East', 'ME'], ['Turkish', 'TK'], ['Pegasus', 'PC'], ['Etihad', 'EY'], ['Riyadh Air', 'RX']];
+    var hit = names.find(function (item) { return String(name || '').indexOf(item[0]) >= 0; });
+    return hit ? hit[1] : '';
+  }
+  /* Parse the assistant's WhatsApp flight blocks without changing its wording. */
+  function parseResultsText(text) {
+    var lines = stripWhatsAppBold(text).replace(/\u200f/g, '').split(/\r?\n/);
+    var header = /^📌\s*(.+?)\s+—\s+\(([^)]+)\)\s*$/;
+    var starts = [];
+    lines.forEach(function (line, index) { if (header.test(line)) starts.push(index); });
+    if (!starts.length) return null;
+    var flights = starts.map(function (start, flightIndex) {
+      var match = header.exec(lines[start]), limit = flightIndex + 1 < starts.length ? starts[flightIndex + 1] : lines.length;
+      var body = lines.slice(start + 1, limit), separator = body.findIndex(function (line) { return /^─{3,}\s*$/.test(line); });
+      if (separator >= 0) body = body.slice(0, separator);
+      while (body.length && !body[body.length - 1].trim()) body.pop();
+      var flight = { id: match[2], airline: match[1], flightNo: match[2], airlineCode: resultAirlineCode(match[1]), priceText: '', baggageText: '', fareOptionsText: '', warnings: [], legs: [] };
+      var leg = { date: '', route: '', stops: '', depart: '', arrive: '' }, baggage = [];
+      body.forEach(function (line) {
+        if (!line.trim()) return;
+        var value = line.slice(2).trim();
+        if (line.indexOf('📅') === 0) leg.date = value;
+        else if (line.indexOf('📍') === 0) leg.route = value;
+        else if (line.indexOf('🧭') === 0) leg.stops = value;
+        else if (line.indexOf('⏰') === 0) {
+          var times = value.split(/\s+←\s+/); leg.depart = times.shift() || ''; leg.arrive = times.join(' ← ');
+        } else if (line.indexOf('🧳') === 0 || line.indexOf('🎒') === 0) baggage.push(line);
+        else if (line.indexOf('💰') === 0) flight.priceText = value;
+        else flight.warnings.push(line);
+      });
+      flight.baggageText = baggage.join('\n');
+      // No 💰 line (e.g. flyadeal/flynas): the total is already written at the end of the baggage line («… = 7,417ج»).
+      if (!flight.priceText) { var total = /=\s*([\d.,]+\s*ج\S*)\s*$/.exec(baggage.join(' ')); if (total) flight.priceText = total[1]; }
+      flight.legs.push(leg);
+      var route = leg.route.split(/\s+←\s+/); flight.from = route[0] || ''; flight.to = route.slice(1).join(' ← '); flight.dep = leg.depart; flight.arr = leg.arrive; flight.stops = leg.stops;
+      return flight;
+    });
+    var lastStart = starts[starts.length - 1], lastSeparator = -1;
+    for (var i = lastStart + 1; i < lines.length; i += 1) if (/^─{3,}\s*$/.test(lines[i])) { lastSeparator = i; break; }
+    var tail = lastSeparator >= 0 ? lines.slice(lastSeparator + 1) : [];
+    while (tail.length && !tail[0].trim()) tail.shift();
+    while (tail.length && !tail[tail.length - 1].trim()) tail.pop();
+    var intro = lines.slice(0, starts[0]);
+    while (intro.length && !intro[intro.length - 1].trim()) intro.pop();
+    return { intro: intro, flights: flights, tail: tail };
+  }
   /* "اختار رقم الخدمة" rows of the live menu: [{num, label}] */
-  function parseMenu(text) {
-    var rows = [];
-    String(text || '').split('\n').forEach(function (line) { var m = /^\s*(\d{1,3})\s*-\s*(.+?)\s*$/.exec(line); if (m && m[1] !== '99') rows.push({ num: m[1], label: m[2] }); });
+  /* «N)» lines count only in a flight-results tail (allowParen); everywhere else a menu row is «N - label». */
+  function parseMenu(text, allowParen) {
+    var rows = [], row = allowParen ? /^\s*(\d{1,3}|#)\s*(?:-|\))\s*(.+?)\s*$/ : /^\s*(\d{1,3}|#)\s*-\s*(.+?)\s*$/;
+    String(text || '').replace(/\u200f/g, '').split('\n').forEach(function (line) { var m = row.exec(line); if (m && m[1] !== '99') rows.push({ num: m[1], label: stripWhatsAppBold(m[2]) }); });
     return rows;
   }
   function looksLikeMainMenu(text) { var t = String(text || ''); return t.indexOf('اختار رقم الخدمة') >= 0 || (t.indexOf('99-') >= 0 && t.indexOf('#-') >= 0); }
@@ -608,7 +660,7 @@
     clockMinutes: clockMinutes, BUCKET_ORDER: BUCKET_ORDER, bucketLabel: bucketLabel, bucketOf: bucketOf, legBucket: legBucket, legMonth: legMonth,
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
-    flightCount: flightCount, commandText: commandText, parseMenu: parseMenu, looksLikeMainMenu: looksLikeMainMenu,
+    flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
     daysInMonth: daysInMonth, saturdayWeekIndex: saturdayWeekIndex, clampCalendarMonth: clampCalendarMonth, calendarMonthGrid: calendarMonthGrid,
     dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, addAirport: addAirport, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner,
