@@ -1220,22 +1220,25 @@
     dropLineOptions();
     Array.prototype.forEach.call(log.querySelectorAll('.assistant-return'), function (el) { el.remove(); });
     var parsed = Logic.parseResultsText(text);
+    var reply;
     if (parsed) {
-      appendAssistantBubble(parsed.intro);
+      appendAssistantBubble(parsed.intro.map(Logic.siteWording));
       var cards = node('div', 'results assistant-results');
       parsed.flights.forEach(function (flight) { cards.appendChild(ResultsView.card(flight, function (chosen) { botSay(chosen.flightNo, chosen.flightNo); }, null)); });
       log.appendChild(cards);
-      var tailRows = Logic.parseMenu(parsed.tail.join('\n'), true);
-      appendAssistantBubble(tailRows.length ? Logic.withoutMenuLines(parsed.tail, true, true) : parsed.tail);
-    } else {
-      var lines = String(text).split('\n');
-      appendAssistantBubble(Logic.parseMenu(text).length ? Logic.withoutMenuLines(lines, false, false) : lines);
-    }
+      reply = Logic.botReply(parsed.tail.join('\n'), { allowParen: true, dropCodeHint: true });
+    } else reply = Logic.botReply(text);
+    appendAssistantBubble(reply.lines);
     lastBotAt = Date.now(); happy();
-    var rows = parsed ? Logic.parseMenu(parsed.tail.join('\n'), true) : Logic.parseMenu(text);
+    var rows = reply.rows;
     if (rows.length) {
       var box = node('div', 'line-options');
-      rows.forEach(function (row) { box.appendChild(makeChip({ label: row.num + '- ' + row.label, emoji: '👌', value: row.num }, function () { box.remove(); botSay(row.num, row.num + '- ' + row.label); })); });
+      rows.forEach(function (row) {
+        var label = row.keyword ? row.label : row.num + '- ' + row.label;
+        var chip = makeChip({ label: label, emoji: '👌', value: row.num }, function () { box.remove(); botSay(row.num, label); });
+        if (row.keyword && row.num === 'تم') chip.classList.add('chip-primary');
+        box.appendChild(chip);
+      });
       log.appendChild(box);
     }
     if (staffMode !== 'bot') { scrollLog(); notifyHidden(); return; }

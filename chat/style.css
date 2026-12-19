@@ -368,6 +368,7 @@ button{font-family:inherit}
 .bubble .chat-line{unicode-bidi:plaintext;text-align:right;min-height:.6em}
 .line-options{display:flex;flex-direction:column;gap:7px;align-self:stretch}
 .line-options .chip{width:100%;text-align:right;border-radius:16px;font-size:14px}
+.line-options .chip.chip-primary{background:linear-gradient(135deg,#f0c75e,#d9a632);border-color:#d9a632;color:#1b2a4a;font-weight:800}
 .close-btn{width:40px;height:40px;flex:none;border-radius:50%;border:1.5px solid #ffffff55;background:#ffffff14;color:#fff;font-size:17px;line-height:1;cursor:pointer}
 .app.embedded{max-width:none;height:100dvh;border-radius:0;box-shadow:none}
 body.embedded{padding:0;display:block;background:var(--paper)}

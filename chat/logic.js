@@ -550,7 +550,62 @@
       return true;
     }).join('\n').trim().split('\n').filter(function (line, i, all) { return all.length > 1 || line.trim(); });
   }
-  function looksLikeMainMenu(text) { var t = String(text || ''); return t.indexOf('اختار رقم الخدمة') >= 0 || (t.indexOf('99-') >= 0 && t.indexOf('#-') >= 0); }
+  // Owner 12-19: on the website every "type X" instruction from the bot becomes a button. Display only: the value sent is what the bot expects.
+  var STAFF_LABEL = 'التواصل مع فريقنا';
+  var BUTTONS_HINT = 'اختار من الأزرار اللي تحت 👇';
+  function siteWording(text) {
+    return String(text || '').replace(/موظف من المكتب/g, 'حد من فريقنا').replace(/ل(?:ل)?موظف/g, 'لفريقنا').replace(/مع موظف/g, 'مع فريقنا').replace(/موظف/g, 'فريقنا');
+  }
+  function splitInlineMenu(line) {
+    var re = /(?:^|\s)(\d{1,3}|#)-\s/g, starts = [], m;
+    while ((m = re.exec(line))) starts.push(m.index + (/\s/.test(line.charAt(m.index)) ? 1 : 0));
+    if (starts.length < 2) return [line];
+    var out = [], head = line.slice(0, starts[0]).trim();
+    if (head) out.push(head);
+    starts.forEach(function (start, i) { out.push(line.slice(start, i + 1 < starts.length ? starts[i + 1] : line.length).trim()); });
+    return out;
+  }
+  function keywordAction(purpose, key) {
+    if (key === '#') return STAFF_LABEL;
+    if (key === 'تم') return 'تأكيد وبدء البحث';
+    var p = String(purpose || '').trim().replace(/[:：]\s*$/, '');
+    if (/^لل/.test(p)) p = 'ال' + p.slice(2); else if (/^ل/.test(p)) p = p.slice(1);
+    return p || key;
+  }
+  function botReply(text, opts) {
+    opts = opts || {};
+    var allowParen = !!opts.allowParen, dropCodeHint = !!opts.dropCodeHint;
+    var row = allowParen ? /^\s*(\d{1,3}|#)\s*(?:-|\))\s*(.+?)\s*$/ : /^\s*(\d{1,3}|#)\s*-\s*(.+?)\s*$/;
+    var lines = [];
+    String(text || '').replace(/\u200f/g, '').split('\n').forEach(function (line) { splitInlineMenu(line).forEach(function (l) { lines.push(l); }); });
+    var rows = [], keep = [], wantStaff = false, wantMenu = false, hinted = false;
+    lines.forEach(function (raw) {
+      var line = stripWhatsAppBold(raw), t = line.trim(), m;
+      if ((m = row.exec(t))) { if (m[1] !== '99') rows.push({ num: m[1], label: m[1] === '#' ? STAFF_LABEL : stripWhatsAppBold(m[2]) }); return; }
+      if ((m = /^(.*?)\s*اكتب\s*:\s*(\S+)\s*$/.exec(t))) { rows.push({ num: m[2], label: keywordAction(m[1], m[2]), keyword: true }); return; }
+      if (dropCodeHint && /(ابعت كود الرحلة|ابعت رقم الرحلة)/.test(t)) return;
+      var hint = /(اكتب|اضغط)\s*(#|00)/.test(t) || /اختار رقم من \d+ إلى \d+/.test(t) || /(اختر|اختار) رقم من القائمة/.test(t);
+      if (hint) {
+        if (/#/.test(t)) wantStaff = true;
+        if (/00/.test(t)) wantMenu = true;
+        if (/(اختار|اختر) رقم/.test(t) && !hinted) { keep.push(BUTTONS_HINT); hinted = true; }
+        return;
+      }
+      keep.push(siteWording(line));
+    });
+    var has = function (num) { return rows.some(function (r) { return r.num === num; }); };
+    {
+      if (wantMenu && !has('00')) rows.push({ num: '00', label: 'القائمة الرئيسية' });
+      if (wantStaff && !has('#')) rows.push({ num: '#', label: STAFF_LABEL });
+    }
+    keep = keep.join('\n').trim().split('\n').filter(function (line, i, all) { return all.length > 1 || line.trim(); });
+    if (keep.length === 1 && !keep[0].trim()) keep = [];
+    // Avoid "اختار من الأزرار" with no buttons.
+    if (!rows.length) keep = keep.filter(function (l) { return l !== BUTTONS_HINT; });
+    return { lines: keep, rows: rows };
+  }
+  // Only the real main menu (owner 12-19: sub-menus ending «99- إنهاء / #-» were being swallowed and replaced by the greeting -> customer looped).
+  function looksLikeMainMenu(text) { var t = stripWhatsAppBold(String(text || '')); return t.indexOf('اختار رقم الخدمة 👇') >= 0 || /1-\s*✈️\s*حجز \/ تعديل طيران/.test(t); }
 
   // The ONLY data a staff member receives on handoff: the chosen flight (if any) + the search summary. No names, phones, ID documents.
   // Same rule as the server: 8–15 digits, an Egyptian mobile must be complete. '' = not usable.
@@ -693,7 +748,7 @@
     clockMinutes: clockMinutes, BUCKET_ORDER: BUCKET_ORDER, bucketLabel: bucketLabel, bucketOf: bucketOf, legBucket: legBucket, legMonth: legMonth,
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
-    flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, withoutMenuLines: withoutMenuLines, looksLikeMainMenu: looksLikeMainMenu,
+    flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, withoutMenuLines: withoutMenuLines, botReply: botReply, siteWording: siteWording, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
     daysInMonth: daysInMonth, saturdayWeekIndex: saturdayWeekIndex, clampCalendarMonth: clampCalendarMonth, calendarMonthGrid: calendarMonthGrid,
     dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, addAirport: addAirport, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner,
