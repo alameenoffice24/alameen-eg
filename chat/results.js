@@ -51,7 +51,7 @@
     var wrap = node('div', 'fl-leg');
     wrap.dataset.legIndex = String(index);
     var fallback = total > 1 ? (state && state.tripType === 'roundtrip' ? (index ? 'العودة' : 'الذهاب') : 'الرحلة ' + (index + 1)) : '';
-    var tag = [leg.label || fallback, leg.date].filter(Boolean).join(' · ');
+    var tag = [leg.label || fallback, root.Logic.dayLabel(leg.date) || leg.date].filter(Boolean).join(' · ');
     if (tag) wrap.appendChild(dated('div', 'fl-date', tag));
     var ends = String(leg.route || '').split('←').map(function (s) { return s.trim(); });
     if (ends.length !== 2) { if (leg.route) wrap.appendChild(node('div', 'fl-route-line', '📍 ' + leg.route)); ends = ['', '']; }
@@ -66,6 +66,8 @@
     row.appendChild(mid);
     place(row, { time: leg.arrive, code: codes.to, extra: leg.nextDay }, 'to');
     wrap.appendChild(row);
+    var stops = String(leg.stops || '').trim();
+    if (stops && stops !== 'مباشر' && stops !== 'ترانزيت') wrap.appendChild(node('div', 'fl-transit', leg.stops));
     return wrap;
   }
 
@@ -99,22 +101,24 @@
     var el = node('article', 'flight-card'); el.dataset.code = flight.flightNo;
     var head = node('div', 'fc-head');
     head.appendChild(logo(flight.airlineCode, flight.airline));
-    var airline = node('strong', 'fc-airline'); airline.appendChild(node('bdi', '', flight.airline)); head.appendChild(airline);
-    head.appendChild(node('bdi', 'code', flight.flightNo));
+    var name = String(flight.airline || '');
+    if (/[\u0600-\u06ff]/.test(name)) name = name.replace(/\s*\([A-Za-z][^()]*\)\s*$/, '').trim();
+    var airline = node('strong', 'fc-airline'), airlineName = node('bdi', '', name);
+    if (!/[\u0600-\u06ff]/.test(name)) airlineName.dir = 'ltr';
+    airline.appendChild(airlineName); head.appendChild(airline);
+    if (flight.flightNo) { var code = node('bdi', 'fc-code', flight.flightNo); code.dir = 'ltr'; el.appendChild(code); }
     if (flight.priceText) { var price = node('div', 'fc-price'); price.appendChild(node('span', 'fc-money', '💰')); price.appendChild(node('bdi', '', flight.priceText)); head.appendChild(price); }
     el.appendChild(head);
     var legs = flight.legs || [];
     el.dataset.legCount = String(legs.length);
     legs.forEach(function (leg, index) { el.appendChild(legBlock(leg, index, legs.length, state)); });
-    var hasDetails = legs.length || flight.baggageText || flight.fareOptionsText || (flight.warnings || []).length || (legs[0] && legs[0].baggageText);
+    var baggage = flight.baggageText || legs[0] && legs[0].baggageText;
+    if (baggage) el.appendChild(node('div', 'fc-bags fc-card-bags', baggage));
+    var hasDetails = legs.length || flight.fareOptionsText || (flight.warnings || []).length;
     if (hasDetails) {
       var details = node('details', 'fc-details');
-      var baggage = flight.baggageText || legs[0] && legs[0].baggageText;
-      var summaryText = [flight.flightNo, baggage || 'الأمتعة والتفاصيل'].filter(Boolean).join(' · ');
-      details.appendChild(node('summary', 'fc-meta', summaryText));
+      details.appendChild(node('summary', 'fc-meta', 'تفاصيل الرحلة'));
       legs.forEach(function (leg, index) { details.appendChild(routeDetail(leg, index, state)); });
-      if (flight.baggageText) details.appendChild(node('div', 'fc-bags fc-card-bags', flight.baggageText));
-      else if (legs[0] && legs[0].baggageText) details.appendChild(node('div', 'fc-bags fc-card-bags', legs[0].baggageText));
       if (flight.fareOptionsText) details.appendChild(node('div', 'fc-bags fc-fares', flight.fareOptionsText));
       (flight.warnings || []).forEach(function (w) { details.appendChild(node('div', 'fc-note', w)); });
       el.appendChild(details);
@@ -193,7 +197,7 @@
     }
     function renderFoot() {
       foot.textContent = '';
-      [['00', 'القائمة الرئيسية', opts.menu], ['#', 'موظف', opts.staff, 'staff']].forEach(function (i) { foot.appendChild(option(i[0], i[1], i[2], i[3], { emoji: FOOT_EMOJI[i[0]] })); });
+      [['00', 'القائمة الرئيسية', opts.menu], ['#', 'التواصل مع فريقنا', opts.staff, 'staff']].forEach(function (i) { foot.appendChild(option(i[0], i[1], i[2], i[3], { emoji: FOOT_EMOJI[i[0]] })); });
     }
     function render() { renderHead(); renderList(); renderQuickbar(); renderMenu(); renderFoot(); }
     function changed() {
@@ -272,7 +276,7 @@
         items.push(['0', 'الرجوع لأول نتائج البحث', resetAll]);
         if (view.back) items.push(['8', view.back === 'airline' ? 'رجوع لقايمة شركات الطيران' : 'رجوع لقايمة التوقيتات', function () { open(view.back === 'airline' ? 'airline' : trip === 'roundtrip' ? 'timing' : view.back === 'legs' ? 'legs' : 'out'); }]);
       }
-      if (view.panel === 'closed') { items.push(['00', 'القائمة الرئيسية', opts.menu]); items.push(['#', 'موظف', opts.staff, 'staff']); }
+      if (view.panel === 'closed') { items.push(['00', 'القائمة الرئيسية', opts.menu]); items.push(['#', 'التواصل مع فريقنا', opts.staff, 'staff']); }
       items.forEach(function (i) { i[4] = { emoji: FOOT_EMOJI[i[0]] }; });
       return items;
     }

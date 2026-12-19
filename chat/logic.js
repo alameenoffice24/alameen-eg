@@ -117,11 +117,11 @@
   }
   function dateLandmarks(baseISO) {
     return [
-      { iso: addDaysISO(baseISO, 7), short: '+1 أسبوع', label: 'بعد أسبوع بالظبط' },
-      { iso: addDaysISO(baseISO, 14), short: '+2 أسبوع', label: 'بعد أسبوعين بالظبط' },
-      { iso: addMonthsClamped(baseISO, 1), short: '+1 شهر', label: 'بعد شهر بالظبط' },
-      { iso: addMonthsClamped(baseISO, 2), short: '+2 شهر', label: 'بعد شهرين بالظبط' },
-      { iso: addMonthsClamped(baseISO, 3), short: '+3 شهور', label: 'بعد 3 شهور بالظبط' }
+      { iso: addDaysISO(baseISO, 7), short: 'بعد أسبوع', label: 'بعد أسبوع بالظبط' },
+      { iso: addDaysISO(baseISO, 14), short: 'بعد أسبوعين', label: 'بعد أسبوعين بالظبط' },
+      { iso: addMonthsClamped(baseISO, 1), short: 'بعد شهر', label: 'بعد شهر بالظبط' },
+      { iso: addMonthsClamped(baseISO, 2), short: 'بعد شهرين', label: 'بعد شهرين بالظبط' },
+      { iso: addMonthsClamped(baseISO, 3), short: 'بعد 3 شهور', label: 'بعد 3 شهور بالظبط' }
     ];
   }
   function daysFrom(startISO, count, minISO) {
@@ -176,7 +176,7 @@
     var out = { service: null, from: null, to: null, tripType: null, date: null, adults: null, children: null, infants: null, cabin: null, recognized: [] };
     function set(key, val) { if (val != null) { out[key] = val; if (out.recognized.indexOf(key) < 0) out.recognized.push(key); } }
 
-    if (/خدمه عملاء|موظف|كلمني|كلم/.test(text)) set('service', 'handoff');
+    if (/خدمه عملاء|\u0645\u0648\u0638\u0641|كلمني|كلم/.test(text)) set('service', 'handoff');
     else if (/عمره/.test(text)) set('service', 'umrah');
     else if (/تاشيره|فيزا/.test(text)) set('service', 'visa');
     else if (/قطار|حرمين/.test(text)) set('service', 'haramain');
@@ -232,7 +232,7 @@
     if (!iso) return '—';
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso); if (!m) return iso;
     var d = new Date(+m[1], +m[2] - 1, +m[3]);
-    try { return new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }).format(d).replace('،', ''); } catch (e) { return iso; }
+    try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(d).replace('،', ''); } catch (e) { return iso; }
   }
 
   var DEFAULT_FROM = ['CAI', 'HBE', 'SSH', 'HRG', 'LXR', 'JED', 'MED', 'RUH', 'DMM', 'DXB', 'AUH', 'KWI', 'DOH'];
@@ -503,6 +503,10 @@
       body.forEach(function (line) {
         if (!line.trim()) return;
         var value = line.slice(2).trim();
+        if ((line.indexOf('📅') === 0 && leg.date) || (line.indexOf('📍') === 0 && leg.route)) {
+          flight.legs.push(leg);
+          leg = { date: '', route: '', stops: '', depart: '', arrive: '' };
+        }
         if (line.indexOf('📅') === 0) leg.date = value;
         else if (line.indexOf('📍') === 0) leg.route = value;
         else if (line.indexOf('🧭') === 0) leg.stops = value;
@@ -516,6 +520,7 @@
       // No 💰 line (e.g. flyadeal/flynas): the total is already written at the end of the baggage line («… = 7,417ج»).
       if (!flight.priceText) { var total = /=\s*([\d.,]+\s*ج\S*)\s*$/.exec(baggage.join(' ')); if (total) flight.priceText = total[1]; }
       flight.legs.push(leg);
+      leg = flight.legs[0];
       var route = leg.route.split(/\s+←\s+/); flight.from = route[0] || ''; flight.to = route.slice(1).join(' ← '); flight.dep = leg.depart; flight.arr = leg.arrive; flight.stops = leg.stops;
       return flight;
     });
@@ -534,6 +539,16 @@
     var rows = [], row = allowParen ? /^\s*(\d{1,3}|#)\s*(?:-|\))\s*(.+?)\s*$/ : /^\s*(\d{1,3}|#)\s*-\s*(.+?)\s*$/;
     String(text || '').replace(/\u200f/g, '').split('\n').forEach(function (line) { var m = row.exec(line); if (m && m[1] !== '99') rows.push({ num: m[1], label: stripWhatsAppBold(m[2]) }); });
     return rows;
+  }
+  // Lines shown as buttons are removed from the bubble (owner 12-19: no text that repeats the buttons).
+  function withoutMenuLines(lines, allowParen, dropCodeHint) {
+    var row = allowParen ? /^\s*(\d{1,3}|#)\s*(?:-|\))\s*(.+?)\s*$/ : /^\s*(\d{1,3}|#)\s*-\s*(.+?)\s*$/;
+    return (lines || []).filter(function (line) {
+      var clean = String(line || '').replace(/\u200f/g, '');
+      var m = row.exec(clean); if (m && m[1] !== '99') return false;
+      if (dropCodeHint && /ابعت كود الرحلة/.test(clean)) return false;
+      return true;
+    }).join('\n').trim().split('\n').filter(function (line, i, all) { return all.length > 1 || line.trim(); });
   }
   function looksLikeMainMenu(text) { var t = String(text || ''); return t.indexOf('اختار رقم الخدمة') >= 0 || (t.indexOf('99-') >= 0 && t.indexOf('#-') >= 0); }
 
@@ -678,7 +693,7 @@
     clockMinutes: clockMinutes, BUCKET_ORDER: BUCKET_ORDER, bucketLabel: bucketLabel, bucketOf: bucketOf, legBucket: legBucket, legMonth: legMonth,
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
-    flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, looksLikeMainMenu: looksLikeMainMenu,
+    flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, withoutMenuLines: withoutMenuLines, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
     daysInMonth: daysInMonth, saturdayWeekIndex: saturdayWeekIndex, clampCalendarMonth: clampCalendarMonth, calendarMonthGrid: calendarMonthGrid,
     dateLandmarks: dateLandmarks, dayLabel: dayLabel, periodStart: periodStart, daysFrom: daysFrom, formatDateForBackend: formatDateForBackend, prettyDate: prettyDate, toLegacyInput: toLegacyInput, airportName: airportName, addAirport: addAirport, suggestAirports: suggestAirports, summaryOneLiner: summaryOneLiner,

@@ -49,6 +49,7 @@
   var activeHandoffId = '';
   var staffLastActivityAt = 0;
   var assistantResume = null;
+  var resumeToken = 0;
   var conversationEpoch = 0;
   var HANDOFF_SESSION_KEY = 'chatlab_active_handoff';
   var HANDOFF_ACTIVITY_PREFIX = 'chatlab_handoff_activity:';
@@ -201,7 +202,7 @@
     if (typeof notifyHidden === 'function') notifyHidden();
     var msg = node('div', 'msg staff');
     var bubble = node('div', 'bubble');
-    bubble.appendChild(node('span', 'staff-label', label || 'موظف مكتب الأمين'));
+    bubble.appendChild(node('span', 'staff-label', label || 'فريق مكتب الأمين'));
     bubble.appendChild(node('span', 'txt', text));
     msg.appendChild(bubble); log.appendChild(msg); scrollLog();
     return msg;
@@ -659,7 +660,7 @@
       if (event.key === 'Enter' && buttons.length) { event.preventDefault(); buttons[0].click(); }
       // Owner 2026-12-19: a question typed here, or text that matched no airport, goes to the assistant (customer is stuck).
       else if (event.key === 'Enter' && input.value.trim() && (lookupEmpty || /[؟?]\s*$/.test(input.value))) {
-        event.preventDefault(); var asked = input.value.trim(); input.value = ''; handleFreeText(asked);
+        event.preventDefault(); var asked = input.value.trim(); input.value = ''; handleFreeText(asked, { forceAssistant: true });
       }
     });
     list.addEventListener('keydown', function (event) {
@@ -789,7 +790,7 @@
         var mark = landmarks.find(function (item) { return item.iso === iso; });
         b.textContent = '';
         b.appendChild(node('span', 'day-name', Logic.dayLabel(iso)));
-        if (mark) { b.appendChild(node('span', 'date-badge', '◆ ' + mark.short)); b.classList.add('landmark'); b.setAttribute('aria-label', Logic.dayLabel(iso) + ' — ' + mark.label); }
+        if (mark) { b.appendChild(node('span', 'date-badge', mark.short)); b.classList.add('landmark'); b.setAttribute('aria-label', Logic.dayLabel(iso) + ' — ' + mark.label); }
         b.classList.add('day'); b.setAttribute('data-iso', iso); b.setAttribute('aria-label', Logic.dayLabel(iso)); b.setAttribute('aria-pressed', state[kind] === iso ? 'true' : 'false');
         if (mark) b.setAttribute('aria-label', Logic.dayLabel(iso) + ' — ' + mark.label);
         if (state[kind] === iso) b.classList.add('selected');
@@ -893,31 +894,40 @@
     var wrap = node('div', 'panel summary');
     summaryCard = wrap;
     wrap.appendChild(node('div', 'panel-title', 'ملخص طلب الرحلة'));
-    var routes = node('div', 'summary-routes');
-    var routeLegs = state.tripType === 'multicity' ? state.legs : [{ from: state.from, to: state.to, date: state.date }];
-    routeLegs.forEach(function (leg) {
-      var mini = node('div', 'mini-route');
-      mini.appendChild(node('strong', 'route-city', Logic.airportName(leg.from)));
-      mini.appendChild(node('span', 'route-plane', '✈️'));
-      mini.appendChild(node('strong', 'route-city', Logic.airportName(leg.to)));
-      mini.appendChild(node('span', 'route-date', Logic.prettyDate(leg.date)));
-      routes.appendChild(mini);
-    });
-    if (state.tripType === 'roundtrip' && state.dateBack) routes.appendChild(node('div', 'return-date', 'الرجوع · ' + Logic.prettyDate(state.dateBack)));
-    wrap.appendChild(routes);
-    Logic.summaryRows(state).forEach(function (row) {
-      var line = node('div', 'sum-row');
-      line.appendChild(node('span', 'k', row.label));
-      line.appendChild(node('span', 'v', row.value));
-      var edit = makeButton('✎', 'edit', function () {
-        Events.track('summary_edit', { step: row.step });
+    function editFact(text, step, label, className, legIndex) {
+      var edit = makeButton(text, 'summary-edit ' + (className || ''), function () {
+        Events.track('summary_edit', { step: step });
         returnToSummary = true;
-        if (row.step === 'multiLeg' && row.legIndex != null) showMultiAirport(row.legIndex, 'from', true); else showStep(row.step);
+        if (step === 'multiLeg' && legIndex != null) showMultiAirport(legIndex, 'from', true); else showStep(step);
       });
-      edit.setAttribute('aria-label', 'غيّر ' + row.label.replace(/^[^\w\u0600-\u06ff]+/, ''));
-      edit.title = 'تعديل'; line.appendChild(edit);
-      wrap.appendChild(line);
+      var pencil = node('small', 'summary-pencil', '✎');
+      pencil.setAttribute('aria-hidden', 'true'); edit.appendChild(pencil);
+      edit.setAttribute('aria-label', 'غيّر ' + label + ': ' + text);
+      edit.title = 'تعديل';
+      return edit;
+    }
+    var routes = node('div', 'summary-routes');
+    if (state.tripType === 'multicity') {
+      state.legs.forEach(function (leg, index) {
+        routes.appendChild(editFact(Logic.airportName(leg.from) + ' ✈ ' + Logic.airportName(leg.to) + ' · ' + Logic.dayLabel(leg.date), 'multiLeg', 'الرحلة ' + (index + 1), 'summary-leg', index));
+      });
+    } else {
+      var route = node('div', 'mini-route');
+      route.appendChild(editFact(Logic.airportName(state.from), 'from', 'من', 'route-city'));
+      route.appendChild(node('span', 'route-plane', '✈'));
+      route.appendChild(editFact(Logic.airportName(state.to), 'to', 'إلى', 'route-city'));
+      routes.appendChild(route);
+      var dates = node('div', 'summary-dates');
+      dates.appendChild(editFact('ذهاب: ' + Logic.dayLabel(state.date), 'date', 'تاريخ السفر'));
+      if (state.tripType === 'roundtrip') dates.appendChild(editFact('عودة: ' + Logic.dayLabel(state.dateBack), 'dateBack', 'تاريخ الرجوع'));
+      routes.appendChild(dates);
+    }
+    wrap.appendChild(routes);
+    var facts = node('div', 'summary-facts');
+    Logic.summaryRows(state).filter(function (row) { return ['tripType', 'pax', 'cabin'].indexOf(row.step) >= 0; }).forEach(function (row) {
+      facts.appendChild(editFact(row.value, row.step, row.label));
     });
+    wrap.appendChild(facts);
     var start = searchButton(function () {
       if (searchPending) return;
       start.disabled = true;
@@ -986,7 +996,7 @@
     line.setAttribute('aria-live', 'off');
     wrap.appendChild(line);
     wrap.appendChild(node('div', 'search-eta', COPY.raw.searchEta));
-    var elapsed = node('div', 'elapsed', '٠ ثانية');
+    var elapsed = node('div', 'elapsed', '0 ثانية');
     wrap.appendChild(elapsed);
     return { wrap: wrap, elapsed: elapsed, line: line, lineIdx: 0 };
   }
@@ -1000,7 +1010,7 @@
         status.line.textContent = COPY.fmt(COPY.raw.searchLines[idx], searchVars());
       }
     }
-    status.elapsed.textContent = Math.floor(elapsedMs / 1000).toLocaleString('ar-EG') + ' ثانية';
+    status.elapsed.textContent = Math.floor(elapsedMs / 1000).toLocaleString('ar-EG-u-nu-latn') + ' ثانية';
   }
 
   function poll(id, status, token) {
@@ -1014,7 +1024,7 @@
       } else if (result.state === 'done') {
         finishSearch(status, result.results || [], result.partial);
         if (transport.searchMode === 'real' && !(result.results || []).length) {
-          var none = chips([{ label: 'كلّم موظف', emoji: '👤', value: 'handoff' }], function () { openHandoff(); });
+          var none = chips([{ label: 'كلّم فريقنا', emoji: '👤', value: 'handoff' }], function () { openHandoff(); });
           log.appendChild(none); scrollLog();
         }
       }
@@ -1028,7 +1038,7 @@
     status.wrap.appendChild(node('div', 'status-line', COPY.raw.searchStillGoing));
     var actions = node('div', 'actions');
     actions.appendChild(makeButton(COPY.raw.waitMore, 'btn-primary', function () { actions.remove(); resetSilence(); }));
-    actions.appendChild(makeButton('👤 كلّم موظف', 'btn-primary', openHandoff));
+    actions.appendChild(makeButton('👤 كلّم فريقنا', 'btn-primary', openHandoff));
     status.wrap.appendChild(actions);
     scrollLog();
   }
@@ -1040,7 +1050,7 @@
     status.wrap.remove();
     currentStep = 'results';
     Events.track('search_done', { count: results.length });
-    var partialNote = { text: 'ملحوظة: مش كل المصادر ردّت، فممكن يكون فيه رحلات تانية. الموظف يقدر يتأكدلك.', emoji: 'ℹ️' };
+    var partialNote = { text: 'ملحوظة: مش كل المصادر ردّت، فممكن يكون فيه رحلات تانية. فريقنا يقدر يتأكدلك.', emoji: 'ℹ️' };
     if (!results.length) { addBot(COPY.say('resultsEmpty')); if (partial) addBot(partialNote); return; }
     if (partial) addBot(partialNote);
     var routeLabel = state.tripType === 'multicity' ? state.legs.map(function (l) { return Logic.airportName(l.from) + ' ← ' + Logic.airportName(l.to); }).join(' · ') : Logic.airportName(state.from) + ' ← ' + Logic.airportName(state.to);
@@ -1061,8 +1071,8 @@
     if (code === 'unsupported' || code === 'busy') {          // honest degrade: say what happened, offer a person
       avatar.dataset.mood = 'sorry';
       Events.track('search_error', { stage: code });
-      addBot({ text: code === 'busy' ? 'البحث عليه ضغط دلوقتي. استنى شوية وجرّب تاني، أو خلّي موظف يجيبلك الأسعار.' : 'الطلب ده مش بيتبحث آليًا من هنا. موظف يقدر يجيبلك الأسعار.', emoji: '🙏' });
-      var options = [{ label: 'كلّم موظف', emoji: '👤', value: 'handoff' }];
+      addBot({ text: code === 'busy' ? 'البحث عليه ضغط دلوقتي. استنى شوية وجرّب تاني، أو خلّي فريقنا يجيبلك الأسعار.' : 'الطلب ده مش بيتبحث آليًا من هنا. فريقنا يقدر يجيبلك الأسعار.', emoji: '🙏' });
+      var options = [{ label: 'كلّم فريقنا', emoji: '👤', value: 'handoff' }];
       if (code === 'busy') options.unshift({ label: COPY.raw.retryLabel, emoji: '🔄', value: 'retry' });
       var limited = chips(options, function (option) { answer('search-recovery', option.label); if (option.value === 'retry') beginSearch(limited.querySelector('.chip')); else openHandoff(); });
       log.appendChild(limited); scrollLog(); return;
@@ -1073,7 +1083,7 @@
     msg.classList.add('error-note');
     var group = chips([
       { label: COPY.raw.retryLabel, emoji: '🔄', value: 'retry' },
-      { label: 'كلّم موظف', emoji: '👤', value: 'handoff' }
+      { label: 'كلّم فريقنا', emoji: '👤', value: 'handoff' }
     ], function (option) { if (option.value === 'retry') beginSearch(group.querySelector('.chip')); else openHandoff(); });
     log.appendChild(group);
     scrollLog();
@@ -1167,6 +1177,7 @@
   }
 
   function serviceTap(service, label) {
+    clearAssistantResume();
     resetSilence();
     Events.track('service_tap', { service: service });
     if (service === 'menu') { openMenu(); return; }
@@ -1198,6 +1209,11 @@
     });
     msg.appendChild(bubble); log.appendChild(msg);
   }
+  function clearAssistantResume() {
+    resumeToken += 1;
+    assistantResume = null;
+    Array.prototype.forEach.call(log.querySelectorAll('.assistant-return'), function (el) { el.remove(); });
+  }
   function showAssistantText(text) {
     text = Logic.stripWhatsAppBold(text);
     if (Logic.looksLikeMainMenu(text)) { state = freshState(); clearAnswers(); showGreeting(false); return; }
@@ -1209,8 +1225,12 @@
       var cards = node('div', 'results assistant-results');
       parsed.flights.forEach(function (flight) { cards.appendChild(ResultsView.card(flight, function (chosen) { botSay(chosen.flightNo, chosen.flightNo); }, null)); });
       log.appendChild(cards);
-      appendAssistantBubble(parsed.tail);
-    } else appendAssistantBubble(String(text).split('\n'));
+      var tailRows = Logic.parseMenu(parsed.tail.join('\n'), true);
+      appendAssistantBubble(tailRows.length ? Logic.withoutMenuLines(parsed.tail, true, true) : parsed.tail);
+    } else {
+      var lines = String(text).split('\n');
+      appendAssistantBubble(Logic.parseMenu(text).length ? Logic.withoutMenuLines(lines, false, false) : lines);
+    }
     lastBotAt = Date.now(); happy();
     var rows = parsed ? Logic.parseMenu(parsed.tail.join('\n'), true) : Logic.parseMenu(text);
     if (rows.length) {
@@ -1218,16 +1238,18 @@
       rows.forEach(function (row) { box.appendChild(makeChip({ label: row.num + '- ' + row.label, emoji: '👌', value: row.num }, function () { box.remove(); botSay(row.num, row.num + '- ' + row.label); })); });
       log.appendChild(box);
     }
+    if (staffMode !== 'bot') { scrollLog(); notifyHidden(); return; }
+    if (!assistantResume && rows.some(function (r) { return r.num === '00'; })) { scrollLog(); notifyHidden(); return; }
     var resume = node('div', 'chips assistant-return');
-    var saved = assistantResume;
+    var saved = assistantResume, token = ++resumeToken;
     var resumeOption = saved ? { label: '↩️ كمّل من مكانك', emoji: '↩️', value: 'resume' } : { label: '☰ القايمة', emoji: '☰', value: 'menu' };
     resume.appendChild(makeChip(resumeOption, function () {
+      if (staffMode !== 'bot' || token !== resumeToken) return;
       dropLineOptions();
-      Array.prototype.forEach.call(log.querySelectorAll('.assistant-return'), function (el) { el.remove(); });
+      clearAssistantResume();
       if (!saved) { showGreeting(false); return; }
-      assistantResume = null;
       state = JSON.parse(JSON.stringify(saved.state));
-      showStep(saved.step === 'results' ? 'summary' : saved.step);
+      showStep(saved.step === 'results' || saved.step === 'search' ? 'summary' : saved.step);
     }));
     log.appendChild(resume);
     scrollLog(); notifyHidden();
@@ -1241,10 +1263,11 @@
     return botBaseline;
   }
   function enterStaffFromAssistant(conversation) {
+    clearAssistantResume();
     if (staffMode !== 'bot') return;
     clearTimeout(botTimer); handoffActive = true; dropLineOptions(); leaveResultsForStaff();
     markSeen(conversation && conversation.messages);
-    updateStaffUi('queued'); ensureStaffStatus('طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', 'waiting');
+    updateStaffUi('queued'); ensureStaffStatus('طلبك وصل — مستنيين حد من فريقنا ينضم، وتقدر تكتب هنا', 'waiting');
     startWaiting();
     refreshStaffConversation(true);
   }
@@ -1254,7 +1277,7 @@
       fresh.forEach(function (item) {
         if (botEchoes[item.text]) { botEchoes[item.text] -= 1; staffSeen[conversationKey(item)] = true; return; }
         staffSeen[conversationKey(item)] = true;
-        if (/^(staff|admin)$/.test(String(item.sender_type || '').toLowerCase())) { stopWaiting(); addStaff(String(item.text), 'موظف مكتب الأمين'); notifyHidden(); }
+        if (/^(staff|admin)$/.test(String(item.sender_type || '').toLowerCase())) { stopWaiting(); addStaff(String(item.text), 'فريق مكتب الأمين'); notifyHidden(); }
         else showAssistantText(String(item.text));
       });
       if (c.staffMode === true) enterStaffFromAssistant(c);
@@ -1277,11 +1300,11 @@
     });
   }
   function assistantFailed(value) {
-    addBot({ text: 'تعذّر إرسال الرسالة دلوقتي. جرّب تاني أو كلّم موظف', emoji: '🙏' });
-    var group = chips([{ label: COPY.raw.retryLabel, emoji: '🔄', value: 'retry' }, { label: 'كلّم موظف', emoji: '👤', value: 'handoff' }], function (o) { group.remove(); if (o.value === 'retry') botSay(value, null); else openHandoff(); });
+    addBot({ text: 'تعذّر إرسال الرسالة دلوقتي. جرّب تاني أو كلّم فريقنا', emoji: '🙏' });
+    var group = chips([{ label: COPY.raw.retryLabel, emoji: '🔄', value: 'retry' }, { label: 'كلّم فريقنا', emoji: '👤', value: 'handoff' }], function (o) { group.remove(); if (o.value === 'retry') botSay(value, null); else openHandoff(); });
     log.appendChild(group); scrollLog();
   }
-  function enterAssistant() { if (currentStep !== 'bot') { assistantResume = currentStep === 'greeting' ? null : { step: currentStep, state: JSON.parse(JSON.stringify(state)) }; retireResults(); clearAnswers(); searchPending = false; searchToken += 1; clearInterval(elapsedTimer); clearAirportPicker(); Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); }); } state.service = 'bot'; currentStep = 'bot'; }
+  function enterAssistant() { if (currentStep !== 'bot') { clearAssistantResume(); assistantResume = currentStep === 'greeting' ? null : { step: currentStep, state: JSON.parse(JSON.stringify(state)) }; retireResults(); clearAnswers(); searchPending = false; searchToken += 1; clearInterval(elapsedTimer); clearAirportPicker(); Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); }); } state.service = 'bot'; currentStep = 'bot'; }
   function sendAssistant(value) {
     return withTyping(deliver(value)).then(function (data) {
       if (data.reply) showAssistantText(String(data.reply));
@@ -1306,7 +1329,7 @@
   }
   function selectService(number, label) {
     if (staffMode !== 'bot') { sendToStaff('حابب أسأل عن: ' + label); return; }
-    addMe(label + ' ✓'); dropLineOptions(); enterAssistant();
+    addMe(label + ' ✓'); dropLineOptions(); enterAssistant(); clearAssistantResume();
     botQueue = botQueue.then(function () {
       return ensureBaseline().then(function (count) {
         if (!count) { botBaseline = Promise.resolve(1); return sendAssistant(number); }
@@ -1324,10 +1347,11 @@
   }
 
   function openHandoff() {
+    clearAssistantResume();
     if (staffMode !== 'bot' || handoffActive) return;
     resetSilence();
     Events.track('handoff_open', { service: state.service || 'none' });
-    runHandoff(Logic.buildHandoffPayload(state, null, newRequestId()), { text: 'هوصّل طلبك لموظف يكمل معاك هنا.', emoji: '👤' });
+    runHandoff(Logic.buildHandoffPayload(state, null, newRequestId()), { text: 'هوصّل طلبك لفريقنا يكمل معاك هنا.', emoji: '👤' });
   }
 
   var handoffActive = false;
@@ -1385,13 +1409,13 @@
     var send = node('button', 'wait-btn primary', 'ابعت الرقم'); send.type = 'submit';
     form.appendChild(input); form.appendChild(send);
     var error = node('div', 'wait-error'); error.hidden = true;
-    var note = node('div', 'wait-note', 'الرقم بيوصل لموظف المكتب بس عشان يكلمك'); note.hidden = true;
+    var note = node('div', 'wait-note', 'الرقم بيوصل لفريق المكتب بس عشان يكلمك'); note.hidden = true;
     var actions = node('div', 'wait-actions');
     actions.appendChild(makeButton('📞 سيب رقمك', 'wait-btn wait-phone', function () { openPhoneForm(true); }));
     var whatsapp = node('a', 'wait-btn wait-whatsapp', '💬 واتساب المكتب'); whatsapp.href = 'https://wa.me/201030008802'; whatsapp.target = '_blank'; whatsapp.rel = 'noopener noreferrer';
     actions.appendChild(whatsapp);
     actions.appendChild(makeButton('إلغاء والرجوع للقايمة', 'wait-btn wait-cancel', function () {
-      if (!window.confirm('تلغي انتظار الموظف وترجع للقايمة؟')) return;
+      if (!window.confirm('تلغي انتظار فريقنا وترجع للقايمة؟')) return;
       Events.track('handoff_cancel', {});
       transport.cancelHandoff().catch(function () {});      // sent with the current visitor id, before it is rotated
       resetClientConversation(true);
@@ -1422,10 +1446,11 @@
     Array.prototype.forEach.call(document.querySelectorAll('.chip[data-value="handoff"]'), function (button) { button.hidden = mode !== 'bot'; });
   }
   function updateStaffUi(mode, agent) {
+    if (mode !== 'bot') clearAssistantResume();
     staffMode = mode; staffAgent = mode === 'bot' ? '' : (agent || staffAgent);
     app.dataset.staffMode = mode;
     if (mode === 'bot') { headerName.textContent = 'نور'; headerStatus.textContent = 'جاهزة أساعدك'; avatar.dataset.mood = 'idle'; }
-    else { headerName.textContent = 'فريق مكتب الأمين'; headerStatus.textContent = mode === 'joined' ? ((staffAgent || 'موظف') + ' معاك') : 'جاري توصيلك بموظف'; avatar.dataset.mood = mode === 'joined' ? 'happy' : 'think'; }
+    else { headerName.textContent = 'فريق مكتب الأمين'; headerStatus.textContent = mode === 'joined' ? ((staffAgent || 'فريقنا') + ' معاك') : 'جاري توصيلك بفريقنا'; avatar.dataset.mood = mode === 'joined' ? 'happy' : 'think'; }
     syncStaffControls(mode);
     if (mode === 'bot') stopWaiting();
     composer.querySelector('input').placeholder = mode === 'bot' ? 'اكتب طلبك هنا' : 'اكتب رسالتك هنا';
@@ -1443,6 +1468,7 @@
     if (message) addBot({ text: message, emoji: '👋' });
   }
   function resetClientConversation(showGreetingNow) {
+    clearAssistantResume();
     conversationEpoch += 1;
     clearTimeout(staffConversationTimer); clearTimeout(staffHandoffTimer); clearTimeout(botTimer); clearTimeout(nudgeTimer);
     clearInterval(elapsedTimer);
@@ -1479,7 +1505,7 @@
         if (pending) { staffLocalEchoes[item.text] = pending - 1; return; }
         addMe(String(item.text));
       } else if (sender === 'system' && item.source === 'staff_handoff') { if (!botTextShown(String(item.text))) addBot({ text: String(item.text) });
-      } else if (sender === 'staff' || sender === 'admin') { stopWaiting(); addStaff(String(item.text), staffAgent || 'موظف مكتب الأمين'); }
+      } else if (sender === 'staff' || sender === 'admin') { stopWaiting(); addStaff(String(item.text), staffAgent || 'فريق مكتب الأمين'); }
     });
     if (changed && staffMode !== 'bot') storeHandoff();
   }
@@ -1492,8 +1518,8 @@
       if (data.staffMode === true && staffMode === 'bot') {
         handoffActive = true;
         var joined = (data.messages || []).some(function (item) { return ['staff', 'admin'].indexOf(String(item.sender_type || '').toLowerCase()) >= 0; });
-        updateStaffUi(joined ? 'joined' : 'queued', joined ? 'موظف' : '');
-        ensureStaffStatus(joined ? 'موظف مكتب الأمين معاك في المحادثة' : 'طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', joined ? 'joined' : 'waiting');
+        updateStaffUi(joined ? 'joined' : 'queued', joined ? 'فريقنا' : '');
+        ensureStaffStatus(joined ? 'فريق مكتب الأمين معاك في المحادثة' : 'طلبك وصل — مستنيين حد من فريقنا ينضم، وتقدر تكتب هنا', joined ? 'joined' : 'waiting');
       }
       renderStaffConversation(data.messages || []);
       if (data.staffMode === false) resetClientConversation(true);
@@ -1524,13 +1550,13 @@
     if (!id || staffMode === 'bot') return;
     transport.pollHandoff(id).then(function (result) {
       if (id !== activeHandoffId || staffMode === 'bot') return;
-      if (result.state === 'failed') { endStaffMode('ماقدرناش نوصلّك بموظف دلوقتي. تقدر تجرّب تاني.'); return; }
+      if (result.state === 'failed') { endStaffMode('ماقدرناش نوصلّك بفريقنا دلوقتي. تقدر تجرّب تاني.'); return; }
       if (result.state === 'ended') { resetClientConversation(true); return; }
       if (result.state === 'joined') {
-        var name = result.agent && result.agent.displayName || 'موظف';
+        var name = result.agent && result.agent.displayName || 'فريقنا';
         if (staffMode !== 'joined') { Events.track('handoff_joined', { sec: Math.floor((result.elapsedMs || 0) / 1000) }); staffLastActivityAt = Date.now(); }
         updateStaffUi('joined', name); ensureStaffStatus(name + ' انضم للمحادثة', 'joined'); storeHandoff();
-      } else { updateStaffUi('queued'); ensureStaffStatus('طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', 'waiting'); storeHandoff(); if (result.notice === 'missed') waitingOverdue(); }
+      } else { updateStaffUi('queued'); ensureStaffStatus('طلبك وصل — مستنيين حد من فريقنا ينضم، وتقدر تكتب هنا', 'waiting'); storeHandoff(); if (result.notice === 'missed') waitingOverdue(); }
       refreshStaffConversation(false);
       staffHandoffTimer = setTimeout(function () { monitorHandoff(id); }, result.state === 'joined' ? 5000 : 1500);
     }).catch(function () { staffHandoffTimer = setTimeout(function () { monitorHandoff(id); }, 4000); });
@@ -1551,8 +1577,8 @@
       handoffActive = true;
       activeHandoffId = saved && saved.id ? String(saved.id) : '';
       var joined = (saved && saved.mode === 'joined') || (data.messages || []).some(function (item) { return ['staff', 'admin'].indexOf(String(item.sender_type || '').toLowerCase()) >= 0; });
-      updateStaffUi(joined ? 'joined' : 'queued', joined ? 'موظف' : '');
-      ensureStaffStatus(joined ? 'موظف مكتب الأمين معاك في المحادثة' : 'طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', joined ? 'joined' : 'waiting');
+      updateStaffUi(joined ? 'joined' : 'queued', joined ? 'فريقنا' : '');
+      ensureStaffStatus(joined ? 'فريق مكتب الأمين معاك في المحادثة' : 'طلبك وصل — مستنيين حد من فريقنا ينضم، وتقدر تكتب هنا', joined ? 'joined' : 'waiting');
       var replied = (data.messages || []).some(function (item) { return ['staff', 'admin'].indexOf(String(item.sender_type || '').toLowerCase()) >= 0; });
       if (!replied) startWaiting(saved && saved.waitSince, saved && saved.phoneSaved);
       renderStaffConversation(data.messages || []);
@@ -1570,11 +1596,11 @@
     handoffActive = true; staffLastActivityAt = Date.now(); searchPending = false; clearTimeout(nudgeTimer); nudgeShown = true;
     leaveResultsForStaff();
     Events.track('handoff_open', { service: state.service || 'none' }); if (said) addBot(said);
-    updateStaffUi('queued'); ensureStaffStatus('جاري إرسال طلبك للموظف…', 'waiting');
+    updateStaffUi('queued'); ensureStaffStatus('جاري إرسال طلبك لفريقنا…', 'waiting');
     clearTimeout(botTimer); dropLineOptions();
     var seenBefore = readConversation().then(function (c) { markSeen(c.messages); }).catch(function () {});
     withTyping(seenBefore.then(function () { return transport.requestHandoff(payload); })).then(function (result) {
-      activeHandoffId = result.id; ensureStaffStatus('طلبك وصل — مستنيين موظف ينضم، وتقدر تكتب هنا', 'waiting'); startWaiting(); storeHandoff();
+      activeHandoffId = result.id; ensureStaffStatus('طلبك وصل — مستنيين حد من فريقنا ينضم، وتقدر تكتب هنا', 'waiting'); startWaiting(); storeHandoff();
       refreshStaffConversation(true); monitorHandoff(activeHandoffId);
     }).catch(function () {
       handoffActive = false; updateStaffUi('bot'); ensureStaffStatus('تعذّر توصيل الطلب. اضغط للمحاولة مرة ثانية.', 'failed');
@@ -1582,13 +1608,14 @@
     });
   }
 
-  function handleFreeText(text) {
+  function handleFreeText(text, options) {
     resetSilence();
     addMe(text);
     var typed = Logic.commandText(text);
     if (activeResults && currentStep === 'results') { var run = activeResults.command(text); if (run) { run(); return; } }
     if (typed === '#') { openHandoff(); return; }
-    if (typed === '00') { if (currentStep === 'bot') deliver('00').catch(function () {}); retireResults(); dropLineOptions(); state = freshState(); clearAnswers(); showGreeting(false); return; }
+    if (typed === '00') { clearAssistantResume(); if (currentStep === 'bot') deliver('00').catch(function () {}); retireResults(); dropLineOptions(); state = freshState(); clearAnswers(); showGreeting(false); return; }
+    if ((options && options.forceAssistant) || /[?؟]/.test(text)) { dropLineOptions(); botSay(text, null); return; }
     if (currentStep === 'bot') { dropLineOptions(); botSay(text, null); return; }
     if (currentStep === 'greeting' && /^\d{1,2}$/.test(typed)) {
       var row = menuRows.find(function (r) { return r.num === typed; });
@@ -1635,7 +1662,7 @@
       { label: 'ابدأ البحث', value: 'go', emoji: '🔎' },
       { label: 'غيّر التاريخ', value: 'date', emoji: '📅' },
       { label: 'غيّر الوجهة', value: 'to', emoji: '🛬' },
-      { label: 'كلّم موظف', value: 'staff', emoji: '👤' }
+      { label: 'كلّم فريقنا', value: 'staff', emoji: '👤' }
     ], function (o) {
       g.classList.remove('used'); g.querySelectorAll('.chip').forEach(function (c) { c.removeAttribute('aria-disabled'); });
       if (o.value === 'go') { var b = summaryCard && summaryCard.querySelector('.btn-primary'); if (b && !b.disabled) b.click(); }
@@ -1669,8 +1696,8 @@
   }
 
   function appendServiceChips(target) {
-    var options = menuRows.map(function (row) { return { label: row.num + '- ' + row.label, value: serviceValue(row), emoji: SERVICE_EMOJI[row.num] || '👌', serviceNumber: row.num, serviceLabel: row.label }; });
-    options.push({ label: '#- 👤 التواصل مع موظف', value: 'handoff', emoji: '👤', serviceNumber: '#', serviceLabel: 'التواصل مع موظف' });
+    var options = menuRows.filter(function (row) { return row.num !== '#'; }).map(function (row) { return { label: row.num + '- ' + row.label, value: serviceValue(row), emoji: SERVICE_EMOJI[row.num] || '👌', serviceNumber: row.num, serviceLabel: row.label }; });
+    options.push({ label: '#- 👤 التواصل مع فريقنا', value: 'handoff', emoji: '👤', serviceNumber: '#', serviceLabel: 'التواصل مع فريقنا' });
     var group = chips(options, function (option) { serviceTap(option.value, option.label.replace(/^[#\d]+-\s*/, '')); });
     group.classList.add('service-grid');
     Array.prototype.forEach.call(group.children, function (card, index) {
@@ -1690,6 +1717,7 @@
   }
 
   function showGreeting(first) {
+    clearAssistantResume();
     currentStep = 'greeting';
     if (first !== false) addBot(COPY.say('greet'));
     addBot(COPY.say('greetAsk'));
@@ -1700,7 +1728,7 @@
   function buildDock() {
     [
       { label: '✈️ طيران', value: 'flight', emoji: '✈️' }, { label: '🕋 عمرة', value: 'umrah', emoji: '🕋' },
-      { label: '🛂 تأشيرات', value: 'visa', emoji: '🛂' }, { label: '☰ كل الخدمات', value: 'menu', emoji: '✨' }, { label: '👤 كلّم موظف', value: 'handoff', emoji: '👤' }
+      { label: '🛂 تأشيرات', value: 'visa', emoji: '🛂' }, { label: '☰ كل الخدمات', value: 'menu', emoji: '✨' }, { label: '👤 كلّم فريقنا', value: 'handoff', emoji: '👤' }
     ].forEach(function (option) { dockChips.appendChild(makeChip(option, function () { serviceTap(option.value, option.label); })); });
   }
 
@@ -1760,7 +1788,7 @@
     if (!token || token === '00') return;
     if (Date.now() - lastExternal.at < 1500 && lastExternal.key === token + match) return;
     lastExternal = { key: token + match, at: Date.now() };
-    if (token === '#') { if (staffMode === 'bot') { addMe('👤 التواصل مع موظف ✓'); openHandoff(); } return; }
+    if (token === '#') { if (staffMode === 'bot') { addMe('👤 التواصل مع فريقنا ✓'); openHandoff(); } return; }
     // The explicit legacy number is authoritative; labels can overlap between rows.
     var row = menuRows.find(function (r) { return r.num === token; });
     var number = row ? row.num : token, label = row ? row.label : (match || token);
