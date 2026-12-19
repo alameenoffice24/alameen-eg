@@ -205,6 +205,24 @@
     return out;
   }
 
+  /* Typed text at a step that has its own picker: a short city-like answer belongs in the airport search box, a
+     date-like answer belongs on the calendar. Questions (? / ؟) and longer text go to the assistant. */
+  var MONTH_OR_DAY = /(يناير|فبراير|مارس|ا?أ?بريل|مايو|يونيو|يوليو|ا?أ?غسطس|سبتمبر|ا?أ?كتوبر|نوفمبر|ديسمبر|السبت|الا?أ?حد|الا?إ?ثنين|التلات|الثلاثاء|الا?أ?ربع|الخميس|الجمعة)/;
+  function stepTypedHint(step, text) {
+    var t = String(text || '').trim();
+    if (!t || /[؟?]/.test(t)) return null;
+    if ((step === 'from' || step === 'to' || step === 'multiLeg') && t.split(/\s+/).length <= 3) return 'airport';
+    if ((step === 'date' || step === 'dateBack') && /[0-9٠-٩]/.test(t) && (MONTH_OR_DAY.test(t) || /[0-9٠-٩]\s*[\/\-.]\s*[0-9٠-٩]/.test(t))) return 'date';
+    return null;
+  }
+  function typedTextRoute(options) {
+    options = options || {};
+    if (options.staff === true || (options.staff && options.staff !== 'bot')) return 'staff';
+    if (options.recognized) return 'step';
+    if (options.tiny) return 'tiny';
+    return 'assistant';
+  }
+
   function numberOr(value, fallback) {
     var n = Number(value);
     return Number.isFinite(n) ? Math.trunc(n) : fallback;
@@ -653,7 +671,7 @@
   }
 
   return {
-    normalizeAr: normalizeAr, relativeDate: relativeDate, parseFreeText: parseFreeText,
+    normalizeAr: normalizeAr, relativeDate: relativeDate, parseFreeText: parseFreeText, typedTextRoute: typedTextRoute, stepTypedHint: stepTypedHint,
     validatePax: validatePax, stepPax: stepPax, buildRequest: buildRequest,
     summaryRows: summaryRows, buildHandoffPayload: buildHandoffPayload, countPhrase: countPhrase, paxPhrase: paxPhrase, allDirect: allDirect,
     priceValue: priceValue, timeValue: timeValue, resultIsDirect: resultIsDirect, resultAirlines: resultAirlines, filterSortResults: filterSortResults,

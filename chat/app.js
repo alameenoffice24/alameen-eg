@@ -48,6 +48,7 @@
   var staffLocalEchoes = Object.create(null);
   var activeHandoffId = '';
   var staffLastActivityAt = 0;
+  var assistantResume = null;
   var conversationEpoch = 0;
   var HANDOFF_SESSION_KEY = 'chatlab_active_handoff';
   var HANDOFF_ACTIVITY_PREFIX = 'chatlab_handoff_activity:';
@@ -606,7 +607,7 @@
     wrap.appendChild(quick);
     dock.insertBefore(wrap, quickAccess);
 
-    var lookupSeq = 0, lookupTimer = 0;
+    var lookupSeq = 0, lookupTimer = 0, lookupEmpty = false;   // lookupEmpty: the finished search found no airport for this text
     function drawSuggestions(items, note) {
       list.replaceChildren();
       items.slice(0, 8).forEach(function (airport) {
@@ -627,7 +628,7 @@
     }
     function renderSuggestions() {
       var query = input.value.trim(), seq = ++lookupSeq;
-      clearTimeout(lookupTimer);
+      clearTimeout(lookupTimer); lookupEmpty = false;
       list.replaceChildren();
       wrap.classList.toggle('typing', !!query);
       if (!query) return;
@@ -642,7 +643,7 @@
           var opposite = kind === 'from' ? leg.to : leg.from;
           var more = found.filter(function (airport) { return have.indexOf(airport.code) < 0 && airport.code !== opposite; })
             .map(function (airport) { return { code: airport.code, ar: airport.ar, country: airport.country, remote: true }; });
-          var all = local.concat(more);
+          var all = local.concat(more); lookupEmpty = !all.length;
           drawSuggestions(all, all.length ? '' : 'ملقيتش مطار بالاسم ده، جرّب اسم المدينة أو كود المطار');
         }).catch(function () {
           if (seq !== lookupSeq || !list.isConnected || local.length) return;
@@ -656,6 +657,10 @@
       var buttons = Array.prototype.slice.call(list.querySelectorAll('button'));
       if (event.key === 'ArrowDown' && buttons.length) { event.preventDefault(); buttons[0].focus(); }
       if (event.key === 'Enter' && buttons.length) { event.preventDefault(); buttons[0].click(); }
+      // Owner 2026-12-19: a question typed here, or text that matched no airport, goes to the assistant (customer is stuck).
+      else if (event.key === 'Enter' && input.value.trim() && (lookupEmpty || /[؟?]\s*$/.test(input.value))) {
+        event.preventDefault(); var asked = input.value.trim(); input.value = ''; handleFreeText(asked);
+      }
     });
     list.addEventListener('keydown', function (event) {
       var buttons = Array.prototype.slice.call(list.querySelectorAll('button'));
@@ -1197,6 +1202,7 @@
     text = Logic.stripWhatsAppBold(text);
     if (Logic.looksLikeMainMenu(text)) { state = freshState(); clearAnswers(); showGreeting(false); return; }
     dropLineOptions();
+    Array.prototype.forEach.call(log.querySelectorAll('.assistant-return'), function (el) { el.remove(); });
     var parsed = Logic.parseResultsText(text);
     if (parsed) {
       appendAssistantBubble(parsed.intro);
@@ -1212,6 +1218,18 @@
       rows.forEach(function (row) { box.appendChild(makeChip({ label: row.num + '- ' + row.label, emoji: '👌', value: row.num }, function () { box.remove(); botSay(row.num, row.num + '- ' + row.label); })); });
       log.appendChild(box);
     }
+    var resume = node('div', 'chips assistant-return');
+    var saved = assistantResume;
+    var resumeOption = saved ? { label: '↩️ كمّل من مكانك', emoji: '↩️', value: 'resume' } : { label: '☰ القايمة', emoji: '☰', value: 'menu' };
+    resume.appendChild(makeChip(resumeOption, function () {
+      dropLineOptions();
+      Array.prototype.forEach.call(log.querySelectorAll('.assistant-return'), function (el) { el.remove(); });
+      if (!saved) { showGreeting(false); return; }
+      assistantResume = null;
+      state = JSON.parse(JSON.stringify(saved.state));
+      showStep(saved.step === 'results' ? 'summary' : saved.step);
+    }));
+    log.appendChild(resume);
     scrollLog(); notifyHidden();
   }
   function readConversation() {
@@ -1263,7 +1281,7 @@
     var group = chips([{ label: COPY.raw.retryLabel, emoji: '🔄', value: 'retry' }, { label: 'كلّم موظف', emoji: '👤', value: 'handoff' }], function (o) { group.remove(); if (o.value === 'retry') botSay(value, null); else openHandoff(); });
     log.appendChild(group); scrollLog();
   }
-  function enterAssistant() { if (currentStep !== 'bot') { retireResults(); clearAnswers(); searchPending = false; searchToken += 1; clearInterval(elapsedTimer); clearAirportPicker(); Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); }); } state.service = 'bot'; currentStep = 'bot'; }
+  function enterAssistant() { if (currentStep !== 'bot') { assistantResume = currentStep === 'greeting' ? null : { step: currentStep, state: JSON.parse(JSON.stringify(state)) }; retireResults(); clearAnswers(); searchPending = false; searchToken += 1; clearInterval(elapsedTimer); clearAirportPicker(); Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); }); } state.service = 'bot'; currentStep = 'bot'; }
   function sendAssistant(value) {
     return withTyping(deliver(value)).then(function (data) {
       if (data.reply) showAssistantText(String(data.reply));
@@ -1579,15 +1597,22 @@
     }
     var parsed = Logic.parseFreeText(text, new Date());
     var recognized = parsed.recognized.length > 0;
+    var route = Logic.typedTextRoute({ recognized: recognized, tiny: Logic.isTinyText(text), step: currentStep, staff: false });   // staff-mode text never reaches here (composer routes it to sendToStaff)
     Events.track('free_text', { result: recognized ? 'parsed' : 'unparsed', count: 1 });
     if (currentStep === 'summary' && summaryCard && summaryCard.parentNode) {
       var edit = Logic.editIntent(text);
       if (edit) { Events.track('free_text', { result: 'edit_intent', count: 1 }); returnToSummary = true; showStep(edit); return; }
-      if (!recognized) { summaryNoMatch(text); return; }
+      if (route === 'tiny') { summaryNoMatch(text); return; }
     }
-    if (!recognized && currentStep === 'greeting' && !Logic.isTinyText(text)) { botSay(text, null); return; }     // free questions go to the assistant, as before
-    if (!recognized) {
-      addBot(COPY.say(Logic.isTinyText(text) ? 'tiny' : 'didntGet'));
+    if (route === 'assistant') {
+      var hint = Logic.stepTypedHint(currentStep, text);
+      var airportBox = hint === 'airport' ? Array.prototype.find.call(dock.querySelectorAll('.search-box input'), function (el) { return el.offsetParent; }) : null;
+      if (airportBox) { airportBox.value = text; airportBox.dispatchEvent(new Event('input')); airportBox.focus(); return; }   // show the matching airports
+      if (hint === 'date') { addBot({ text: 'اختار اليوم من النتيجة اللي قدامك', emoji: '📅' }); showStep(currentStep, false); return; }
+      botSay(text, null); return;
+    }
+    if (route === 'tiny') {
+      addBot(COPY.say('tiny'));
       showStep(currentStep === 'greeting' ? 'tripType' : currentStep, false);
       return;
     }
