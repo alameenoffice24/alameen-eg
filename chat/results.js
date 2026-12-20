@@ -169,7 +169,7 @@
       var f = view.filters, tags = [];
       if (f.airlines.length) tags.push({ text: Logic.airlineList(results).filter(function (a) { return f.airlines.indexOf(a.key) >= 0; }).map(function (a) { return a.name; }).join(' + ') });
       if (f.stops) tags.push({ text: f.stops === 'direct' ? 'مباشر' : 'ترانزيت' });
-      if (f.bagMin) tags.push({ text: '🧳 ' + f.bagMin + ' كجم+' });
+      if (f.baggage) tags.push({ text: '🧳 ' + Logic.baggageFilterLabel(f.baggage) });
       if (f.outbound) tags.push({ text: (trip === 'roundtrip' ? 'الذهاب ' : '') + Logic.bucketLabel(f.outbound, month) });
       if (f.ret) tags.push({ text: 'العودة ' + Logic.bucketLabel(f.ret, month) });
       Object.keys(f.legs).forEach(function (i) { tags.push({ text: 'الرحلة ' + (Number(i) + 1) + ' ' + Logic.bucketLabel(f.legs[i], month) }); });
@@ -186,8 +186,8 @@
         tap: function () { view.combined = false; toggle(timingPanel()); }, clear: function () { f.outbound = null; f.ret = null; f.legs = {}; } });
       if (Logic.hasMixedStops(results)) chipsDef.push({ k: 'direct', label: '🟢 مباشر', on: f.stops === 'direct',
         tap: function () { f.stops = 'direct'; changed(); }, clear: function () { f.stops = null; } });
-      if (Logic.baggageWeights(results).length > 1) chipsDef.push({ k: 'bag', label: '🧳 وزن الشنطة', on: !!f.bagMin,
-        tap: function () { toggle('bag'); }, clear: function () { f.bagMin = null; } });
+      if (Logic.hasFilterableBaggage(results)) chipsDef.push({ k: 'bag', label: '🧳 الأمتعة', on: !!f.baggage,
+        tap: function () { toggle('bag'); }, clear: function () { f.baggage = null; f.baggageDirection = 'all'; } });
       chipsDef.push({ k: 'price', label: '💰 الأرخص', on: view.sort === 'price', tap: function () { view.sort = 'price'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       chipsDef.push({ k: 'depart', label: '⏰ الأبكر', on: view.sort === 'depart', tap: function () { view.sort = 'depart'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       chipsDef.forEach(function (c) {
@@ -238,11 +238,20 @@
           items.push(['13', 'مباشر فقط', function () { f.stops = 'direct'; view.back = null; changed(); }, f.stops === 'direct' ? 'on' : '', { emoji: '🟢' }]);
           items.push(['14', 'ترانزيت فقط', function () { f.stops = 'transit'; view.back = null; changed(); }, f.stops === 'transit' ? 'on' : '', { emoji: '🔁' }]);
         }
-        if (Logic.baggageWeights(results).length > 1) items.push(['15', 'حسب وزن الشنطة', function () { open('bag'); }, f.bagMin ? 'on' : '', { emoji: '🧳' }]);
+        if (Logic.hasFilterableBaggage(results)) items.push(['15', 'حسب الأمتعة', function () { open('bag'); }, f.baggage ? 'on' : '', { emoji: '🧳' }]);
       } else if (p === 'bag') {
-        title = '🧳 اختار وزن الشنطة:';
-        Logic.baggageWeights(results).forEach(function (w, i) {
-          items.push([String(61 + i), w.kg + ' كجم أو أكتر', function () { f.bagMin = w.kg; view.back = null; changed(); }, f.bagMin === w.kg ? 'on' : '', { emoji: '🧳', count: w.count }]);
+        title = '🧳 اختار نوع الأمتعة:';
+        var dirOpts = Logic.baggageDirectionOptions(results);
+        if (dirOpts.length) {
+          dirOpts.forEach(function (d, i) {
+            items.push([String(65 + i), d.label, function () { f.baggageDirection = d.id; open('bag'); }, f.baggageDirection === d.id ? 'on' : '', { emoji: '🧭' }]);
+          });
+        }
+        items.push(['60', 'كل الأمتعة', function () { f.baggage = null; view.back = null; changed(); }, f.baggage ? '' : 'on', { emoji: '🧳' }]);
+        items.push(['61', 'تشمل حقيبة شحن — أي وزن', function () { f.baggage = 'has'; view.back = null; changed(); }, f.baggage === 'has' ? 'on' : '', { emoji: '🧳' }]);
+        items.push(['62', 'كابينة فقط', function () { f.baggage = 'cabin'; view.back = null; changed(); }, f.baggage === 'cabin' ? 'on' : '', { emoji: '🎒' }]);
+        Logic.baggageExactOptions(results, f.baggageDirection).forEach(function (o, i) {
+          items.push([String(70 + i), o.label, function () { f.baggage = o.id; view.back = null; changed(); }, f.baggage === o.id ? 'on' : '', { emoji: '🧳', count: o.count }]);
         });
       } else if (p === 'airline') {
         title = '✈️ اختار شركة الطيران';

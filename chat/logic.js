@@ -406,27 +406,71 @@
     return (results || []).map(function (r, i) { return { r: r, k: typeof r.rank === 'number' ? r.rank : i, i: i }; })
       .sort(function (a, b) { return a.k - b.k || a.i - b.i; }).map(function (x) { return x.r; });
   }
-  function emptyFilters() { return { airlines: [], stops: null, outbound: null, ret: null, legs: {}, bagMin: null }; }
-  function filtersActive(f) { return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length || f.bagMin)); }
-  /* Baggage is free text from the backend ("🧳 23 كجم", "🧳 7 كجم + 🧳 30 كجم = ..."), not a
-     structured field. Best-effort: the highest كجم/كيلو/kg number mentioned is taken as the
-     flight's baggage allowance for filtering. Returns null when no number is found. */
-  function baggageWeightKg(result) {
-    var text = (result && result.baggageText) || '';
-    var matches = text.match(/(\d+)\s*(?:كجم|كيلو|kg)/gi);
-    if (!matches || !matches.length) return null;
-    var nums = matches.map(function (m) { return parseInt(m, 10); }).filter(function (n) { return !isNaN(n); });
-    return nums.length ? Math.max.apply(null, nums) : null;
+  function emptyFilters() { return { airlines: [], stops: null, outbound: null, ret: null, legs: {}, baggage: null, baggageDirection: 'all' }; }
+  function filtersActive(f) { return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length || f.baggage)); }
+
+  /* 2026-12-20 (owner spec) — baggage is now the STRUCTURED field the backend sanitizes from the
+     canonical @alameen/baggage allowance (flight.legs[i].baggage = {checkedPresent,checkedKg,
+     checkedPieces,cabinKg}), never regex-parsed from display text. `checkedKg` is the PER-PIECE
+     weight — 2 pieces of 23 kg is {checkedPieces:2, checkedKg:23}, never summed to 46. There is no
+     "unknown" option and no minimum-weight filter: a leg whose allowance is unresolved
+     (checkedPresent === null) simply never matches 'has'/'cabin'/an exact id, and the result stays
+     visible only when no restrictive baggage filter is active. */
+  function baggageOptionId(pieces, kg) { return 'checked:' + pieces + 'x' + kg; }
+  var BAGGAGE_EXACT_RE = /^checked:(\d+)x(\d+(?:\.\d+)?)$/;
+
+  function legsForBaggageDirection(result, direction) {
+    var legs = (result && Array.isArray(result.legs) && result.legs.length) ? result.legs : [result || {}];
+    if (!direction || direction === 'all') return legs;
+    var m = /^leg(\d+)$/.exec(direction);
+    if (!m) return legs;
+    var leg = legs[Number(m[1])];
+    return leg ? [leg] : [];
   }
-  function baggageWeights(results) {
-    var seen = Object.create(null), out = [];
+  function matchesBaggageOption(id, leg) {
+    var b = leg && leg.baggage;
+    if (!b) return false;
+    if (id === 'has') return b.checkedPresent === true;
+    if (id === 'cabin') return b.checkedPresent === false;
+    var m = BAGGAGE_EXACT_RE.exec(id);
+    if (!m) return false;
+    return b.checkedPresent === true && b.checkedPieces === Number(m[1]) && b.checkedKg === Number(m[2]);
+  }
+  /* The direction tabs to offer — empty (hidden) unless at least one result has 2+ legs. Labels
+     reuse the backend's own Arabic leg labels (الذهاب/العودة/رحلة N) so the website never
+     re-derives direction wording of its own. */
+  function baggageDirectionOptions(results) {
+    var maxLegs = 0;
+    (results || []).forEach(function (r) { var n = (r.legs || []).length; if (n > maxLegs) maxLegs = n; });
+    if (maxLegs <= 1) return [];
+    var out = [{ id: 'all', label: 'كل الرحلة' }];
+    for (var i = 0; i < maxLegs; i += 1) {
+      var label = null;
+      (results || []).some(function (r) { if (r.legs && r.legs[i] && r.legs[i].label) { label = r.legs[i].label; return true; } return false; });
+      out.push({ id: 'leg' + i, label: label || ('رحلة ' + (i + 1)) });
+    }
+    return out;
+  }
+  /* Exact allowances actually present (for the chosen direction) across the CURRENT result set —
+     generated fresh every render, never a hardcoded list. Counted once per result even when
+     direction==='all' spans several legs that happen to match the same id. */
+  function baggageExactOptions(results, direction) {
+    var counts = Object.create(null), order = [];
     (results || []).forEach(function (r) {
-      var kg = baggageWeightKg(r);
-      if (kg == null) return;
-      if (!seen[kg]) { seen[kg] = { kg: kg, count: 0 }; out.push(seen[kg]); }
-      seen[kg].count += 1;
+      var ids = Object.create(null);
+      legsForBaggageDirection(r, direction).forEach(function (leg) {
+        var b = leg && leg.baggage;
+        if (b && b.checkedPresent === true && b.checkedKg != null && b.checkedPieces != null) ids[baggageOptionId(b.checkedPieces, b.checkedKg)] = true;
+      });
+      Object.keys(ids).forEach(function (id) {
+        if (!(id in counts)) { counts[id] = 0; order.push(id); }
+        counts[id] += 1;
+      });
     });
-    return out.sort(function (a, b) { return b.kg - a.kg; });
+    return order.sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); }).map(function (id) {
+      var m = BAGGAGE_EXACT_RE.exec(id), pieces = Number(m[1]), kg = Number(m[2]);
+      return { id: id, label: pieces > 1 ? (pieces + ' × ' + kg + ' كجم') : (kg + ' كجم'), count: counts[id] };
+    });
   }
   function closestMatch(list, wanted, legIndex) {
     var scored = list.map(function (r) { var b = legBucket(r, legIndex); return { r: r, b: b || 'b39', d: b ? Math.abs(BUCKET_ORDER.indexOf(b) - BUCKET_ORDER.indexOf(wanted)) : 99 }; });
@@ -441,7 +485,14 @@
     if (f.airlines.length) list = list.filter(function (r) { return f.airlines.indexOf(airlineKey(r)) >= 0; });
     if (f.stops === 'direct') list = list.filter(resultIsDirect);
     else if (f.stops === 'transit') list = list.filter(function (r) { return !resultIsDirect(r); });
-    if (f.bagMin) list = list.filter(function (r) { var kg = baggageWeightKg(r); return kg != null && kg >= f.bagMin; });
+    if (f.baggage) list = list.filter(function (r) {
+      // Every relevant leg/segment must satisfy the filter — never the max across legs:
+      // outbound 23 kg + return cabin-only must NOT match "checked included" for the whole trip.
+      var legs = legsForBaggageDirection(r, f.baggageDirection);
+      if (!legs.length) return false;
+      for (var i = 0; i < legs.length; i += 1) if (!matchesBaggageOption(f.baggage, legs[i])) return false;
+      return true;
+    });
     var times = [];
     if (f.outbound) times.push([0, f.outbound]);
     if (f.ret) times.push([1, f.ret]);
@@ -484,19 +535,34 @@
     var count = total <= firstPage(results) ? 'دي كل النتايج المتاحة — ' + flightCount(total) + '.' : 'عرضنا لك أفضل الاختيارات المتاحة حاليًا.';
     return { title: title, lines: lines, count: count };
   }
+  /* Whether baggage filtering is worth offering at all for this result set — at least one leg
+     somewhere has a resolved (non-unknown) checked allowance. */
+  function hasFilterableBaggage(results) {
+    return (results || []).some(function (r) {
+      return ((Array.isArray(r.legs) && r.legs.length) ? r.legs : [r]).some(function (l) { return l && l.baggage && l.baggage.checkedPresent !== null; });
+    });
+  }
+  function baggageFilterLabel(id) {
+    if (id === 'has') return 'تشمل حقيبة شحن';
+    if (id === 'cabin') return 'كابينة فقط';
+    var m = BAGGAGE_EXACT_RE.exec(id || '');
+    if (!m) return null;
+    var pieces = Number(m[1]), kg = Number(m[2]);
+    return pieces > 1 ? (pieces + ' × ' + kg + ' كجم') : (kg + ' كجم');
+  }
   function filteredHeading(f, results, month) {
     var names = airlineList(results).filter(function (a) { return f.airlines.indexOf(a.key) >= 0; }).map(function (a) { return a.name; });
     var times = f.outbound || f.ret || Object.keys(f.legs).length;
     if (f.airlines.length === 1 && !f.stops && !times) return '🔍 رحلات ' + names[0] + ' من نفس البحث';
     if (!f.airlines.length && !times && f.stops) return f.stops === 'direct' ? '🔍 الرحلات المباشرة من نفس البحث' : '🔍 رحلات الترانزيت من نفس البحث';
-    if (!f.airlines.length && !times && !f.stops && f.bagMin) return '🔍 رحلات بوزن شنطة ' + f.bagMin + ' كجم أو أكتر';
+    if (!f.airlines.length && !times && !f.stops && f.baggage) return '🔍 رحلات بأمتعة: ' + baggageFilterLabel(f.baggage);
     var parts = [];
     if (names.length) parts.push('✈️ ' + names.join('، '));
     if (f.stops) parts.push(f.stops === 'direct' ? '🟢 مباشر بس' : '🔵 ترانزيت بس');
     if (f.outbound) parts.push('🕘 ذهاب: ' + bucketLabel(f.outbound, month));
     if (f.ret) parts.push('🕘 عودة: ' + bucketLabel(f.ret, month));
     Object.keys(f.legs).forEach(function (i) { parts.push('🕘 رحلة ' + (Number(i) + 1) + ': ' + bucketLabel(f.legs[i], month)); });
-    if (f.bagMin) parts.push('🧳 ' + f.bagMin + ' كجم+');
+    if (f.baggage) parts.push('🧳 ' + baggageFilterLabel(f.baggage));
     return '🔍 نتايج مفلترة' + (parts.length ? ' — ' + parts.join(' | ') : '');
   }
   function commandText(value) { return normalizeAr(String(value || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); })).replace(/\s+/g, ''); }
@@ -770,7 +836,7 @@
     priceValue: priceValue, timeValue: timeValue, resultIsDirect: resultIsDirect, resultAirlines: resultAirlines, filterSortResults: filterSortResults,
     clockMinutes: clockMinutes, BUCKET_ORDER: BUCKET_ORDER, bucketLabel: bucketLabel, bucketOf: bucketOf, legBucket: legBucket, legMonth: legMonth,
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
-    baggageWeightKg: baggageWeightKg, baggageWeights: baggageWeights,
+    baggageDirectionOptions: baggageDirectionOptions, baggageExactOptions: baggageExactOptions, baggageFilterLabel: baggageFilterLabel, hasFilterableBaggage: hasFilterableBaggage,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
     flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, withoutMenuLines: withoutMenuLines, botReply: botReply, siteWording: siteWording, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
