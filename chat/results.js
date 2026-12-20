@@ -173,6 +173,8 @@
       if (f.outbound) tags.push({ text: (trip === 'roundtrip' ? 'الذهاب ' : '') + Logic.bucketLabel(f.outbound, month) });
       if (f.ret) tags.push({ text: 'العودة ' + Logic.bucketLabel(f.ret, month) });
       Object.keys(f.legs).forEach(function (i) { tags.push({ text: 'الرحلة ' + (Number(i) + 1) + ' ' + Logic.bucketLabel(f.legs[i], month) }); });
+      if (f.maxPrice) tags.push({ text: 'أقل من ' + f.maxPrice });
+      if (f.airportFrom || f.airportTo || f.airportTransit) tags.push({ text: [f.airportFrom, f.airportTo, f.airportTransit].filter(Boolean).join('/') });
       if (view.sort === 'price') tags.push({ text: 'الأرخص الأول' });
       if (view.sort === 'depart') tags.push({ text: 'الأبكر إقلاعًا' });
       if (view.sort === 'arrive') tags.push({ text: 'الأبكر وصولًا' });
@@ -190,12 +192,16 @@
         tap: function () { toggle('stops'); }, clear: function () { f.stops = null; } });
       if (Logic.hasFilterableBaggage(results)) chipsDef.push({ k: 'bag', label: '🧳 الأمتعة', on: !!f.baggage,
         tap: function () { toggle('bag'); }, clear: function () { f.baggage = null; f.baggageDirection = 'all'; } });
+      if (Logic.hasFilterablePrice(results)) chipsDef.push({ k: 'maxprice', label: '💰 حد السعر', on: !!f.maxPrice,
+        tap: function () { toggle('maxprice'); }, clear: function () { f.maxPrice = null; } });
+      if (Logic.hasFilterableAirports(results, f.airportDirection)) chipsDef.push({ k: 'airport', label: '📍 المطار', on: !!(f.airportFrom || f.airportTo || f.airportTransit),
+        tap: function () { toggle('airport'); }, clear: function () { f.airportFrom = null; f.airportTo = null; f.airportTransit = null; f.airportDirection = 'all'; } });
       chipsDef.push({ k: 'price', label: '💰 الأرخص', on: view.sort === 'price', tap: function () { view.sort = 'price'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       chipsDef.push({ k: 'depart', label: '⏰ الأبكر إقلاعًا', on: view.sort === 'depart', tap: function () { view.sort = 'depart'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       chipsDef.push({ k: 'arrive', label: '🛬 الأبكر وصولًا', on: view.sort === 'arrive', tap: function () { view.sort = 'arrive'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       if (Logic.hasFilterableDuration(results)) chipsDef.push({ k: 'duration', label: '⏱️ الأقصر مدة', on: view.sort === 'duration', tap: function () { view.sort = 'duration'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       chipsDef.forEach(function (c) {
-        var open = view.panel !== 'closed' && ((c.k === 'airline' && view.panel === 'airline') || (c.k === 'timing' && ['timing', 'legs', 'leg', 'out', 'ret'].indexOf(view.panel) >= 0) || (c.k === 'bag' && view.panel === 'bag') || (c.k === 'stops' && view.panel === 'stops'));
+        var open = view.panel !== 'closed' && ((c.k === 'airline' && view.panel === 'airline') || (c.k === 'timing' && ['timing', 'legs', 'leg', 'out', 'ret'].indexOf(view.panel) >= 0) || (c.k === 'bag' && view.panel === 'bag') || (c.k === 'stops' && view.panel === 'stops') || (c.k === 'maxprice' && view.panel === 'maxprice') || (c.k === 'airport' && view.panel === 'airport'));
         var b = button('rx-fchip' + (c.on ? ' on' : '') + (open ? ' open' : ''), function () { if (c.on) { c.clear(); view.back = null; changed(); } else c.tap(); });
         b.dataset.filter = c.k; b.setAttribute('aria-pressed', c.on ? 'true' : 'false');
         b.appendChild(node('span', '', c.label));
@@ -240,6 +246,32 @@
         items.push(['12', 'حسب التوقيت', function () { view.combined = false; open(trip === 'roundtrip' ? 'timing' : trip === 'multicity' ? 'legs' : 'out'); }, f.outbound || f.ret || Object.keys(f.legs).length ? 'on' : '', { emoji: '🕒' }]);
         if (Logic.hasMixedStops(results)) items.push(['13', 'مباشر / ترانزيت', function () { open('stops'); }, f.stops ? 'on' : '', { emoji: '🟢' }]);
         if (Logic.hasFilterableBaggage(results)) items.push(['15', 'حسب الأمتعة', function () { open('bag'); }, f.baggage ? 'on' : '', { emoji: '🧳' }]);
+        if (Logic.hasFilterablePrice(results)) items.push(['16', 'حسب السعر', function () { open('maxprice'); }, f.maxPrice ? 'on' : '', { emoji: '💰' }]);
+        if (Logic.hasFilterableAirports(results, f.airportDirection)) items.push(['17', 'حسب المطار', function () { open('airport'); }, f.airportFrom || f.airportTo || f.airportTransit ? 'on' : '', { emoji: '📍' }]);
+      } else if (p === 'maxprice') {
+        title = '💰 اختار حد أقصى للسعر:';
+        items.push(['60', 'كل الأسعار', function () { f.maxPrice = null; view.back = null; changed(); }, f.maxPrice ? '' : 'on', { emoji: '💰' }]);
+        Logic.priceRangeOptions(results).forEach(function (o, i) {
+          items.push([String(61 + i), 'أقل من ' + o.maxPrice, function () { f.maxPrice = o.maxPrice; view.back = null; changed(); }, f.maxPrice === o.maxPrice ? 'on' : '', { emoji: '💰', count: o.count }]);
+        });
+      } else if (p === 'airport') {
+        title = '📍 اختار المطار:';
+        var airportDirs = Logic.baggageDirectionOptions(results);
+        if (airportDirs.length) {
+          airportDirs.forEach(function (d, i) {
+            items.push([String(65 + i), d.label, function () { f.airportDirection = d.id; open('airport'); }, f.airportDirection === d.id ? 'on' : '', { emoji: '🧭' }]);
+          });
+        }
+        items.push(['80', 'كل المطارات', function () { f.airportFrom = null; f.airportTo = null; f.airportTransit = null; view.back = null; changed(); }, (f.airportFrom || f.airportTo || f.airportTransit) ? '' : 'on', { emoji: '📍' }]);
+        Logic.airportRoleOptions(results, f.airportDirection, 'from').forEach(function (o, i) {
+          items.push([String(81 + i), '📍 مغادرة: ' + o.name, function () { f.airportFrom = o.code; view.back = null; changed(); }, f.airportFrom === o.code ? 'on' : '', { count: o.count }]);
+        });
+        Logic.airportRoleOptions(results, f.airportDirection, 'to').forEach(function (o, i) {
+          items.push([String(86 + i), '🛬 وصول: ' + o.name, function () { f.airportTo = o.code; view.back = null; changed(); }, f.airportTo === o.code ? 'on' : '', { count: o.count }]);
+        });
+        Logic.airportRoleOptions(results, f.airportDirection, 'transit').forEach(function (o, i) {
+          items.push([String(91 + i), '🔁 ترانزيت: ' + o.name, function () { f.airportTransit = o.code; view.back = null; changed(); }, f.airportTransit === o.code ? 'on' : '', { count: o.count }]);
+        });
       } else if (p === 'stops') {
         title = '🟢 اختار نوع الرحلة:';
         items.push(['60', 'كل الرحلات', function () { f.stops = null; view.back = null; changed(); }, f.stops ? '' : 'on', { emoji: '🔵' }]);

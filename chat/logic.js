@@ -426,6 +426,64 @@
     var leg = result && result.legs && result.legs[index]; if (!leg) return null;
     var mins = legMinutes(leg); return mins === Infinity ? null : bucketOf(mins, legMonth(leg));
   }
+  /* Price-range options (2026-12-20 owner spec) — generated fresh from the actual priceValue()
+     spread of the CURRENT result set (the same final, already-marked-up priceText every card
+     shows), never a hardcoded bracket list. Two rounded thresholds at roughly the 1/3 and 2/3
+     points of the spread, each kept only when it actually narrows the set (not all, not none). */
+  function roundPrice(v) {
+    var step = v < 2000 ? 50 : v < 10000 ? 250 : 500;
+    return Math.ceil(v / step) * step;
+  }
+  function priceRangeOptions(results) {
+    var values = (results || []).map(priceValue).filter(function (v) { return v !== Infinity; }).sort(function (a, b) { return a - b; });
+    if (values.length < 2 || values[0] === values[values.length - 1]) return [];
+    var min = values[0], max = values[values.length - 1];
+    var candidates = [min + (max - min) / 3, min + (max - min) * 2 / 3];
+    var seen = Object.create(null), out = [];
+    candidates.forEach(function (v) {
+      var r = roundPrice(v);
+      if (seen[r]) return;
+      var count = values.filter(function (x) { return x <= r; }).length;
+      if (count > 0 && count < values.length) { seen[r] = true; out.push({ maxPrice: r, count: count }); }
+    });
+    return out;
+  }
+  function hasFilterablePrice(results) { return priceRangeOptions(results).length > 0; }
+  /* Verified airport filters (2026-12-20 owner spec) — ONLY the backend's structured, resolver-
+     verified codes (leg.airports), never a city-name guess. Shown only when the current result
+     set actually has 2+ distinct values for that role+direction (a "meaningful difference"); a
+     single shared airport across every result offers nothing to filter by. */
+  function airportsForDirection(result, direction) {
+    return legsForBaggageDirection(result, direction).map(function (l) { return l && l.airports; }).filter(Boolean);
+  }
+  function airportRoleOptions(results, direction, role) {
+    var counts = Object.create(null), order = [], names = Object.create(null);
+    (results || []).forEach(function (r) {
+      var codes = Object.create(null);
+      airportsForDirection(r, direction).forEach(function (a) {
+        if (role === 'transit') (a.transit || []).forEach(function (t) { if (t && t.code) codes[t.code] = t.name; });
+        else if (a[role] && a[role].code) codes[a[role].code] = a[role].name;
+      });
+      Object.keys(codes).forEach(function (code) {
+        if (!(code in counts)) { counts[code] = 0; order.push(code); names[code] = codes[code]; }
+        counts[code] += 1;
+      });
+    });
+    if (order.length < 2) return [];
+    return order.sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); })
+      .map(function (code) { return { code: code, name: names[code], count: counts[code] }; });
+  }
+  var AIRPORT_ROLES = ['from', 'to', 'transit'];
+  function hasFilterableAirports(results, direction) {
+    return AIRPORT_ROLES.some(function (role) { return airportRoleOptions(results, direction, role).length > 0; });
+  }
+  function matchesAirportFilter(result, direction, role, code) {
+    if (!code) return true;
+    return airportsForDirection(result, direction).some(function (a) {
+      if (role === 'transit') return (a.transit || []).some(function (t) { return t && t.code === code; });
+      return a[role] && a[role].code === code;
+    });
+  }
   function airlineKey(result) { return String(result && (result.airlineCode || result.airline) || ''); }
   function airlineList(results) {
     var seen = Object.create(null), out = [];
@@ -440,8 +498,14 @@
     return (results || []).map(function (r, i) { return { r: r, k: typeof r.rank === 'number' ? r.rank : i, i: i }; })
       .sort(function (a, b) { return a.k - b.k || a.i - b.i; }).map(function (x) { return x.r; });
   }
-  function emptyFilters() { return { airlines: [], stops: null, outbound: null, ret: null, legs: {}, baggage: null, baggageDirection: 'all', maxPrice: null, maxDurationMin: null }; }
-  function filtersActive(f) { return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length || f.baggage || f.maxPrice || f.maxDurationMin)); }
+  function emptyFilters() {
+    return { airlines: [], stops: null, outbound: null, ret: null, legs: {}, baggage: null, baggageDirection: 'all', maxPrice: null, maxDurationMin: null,
+      airportDirection: 'all', airportFrom: null, airportTo: null, airportTransit: null };
+  }
+  function filtersActive(f) {
+    return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length || f.baggage || f.maxPrice || f.maxDurationMin
+      || f.airportFrom || f.airportTo || f.airportTransit));
+  }
   /* f.stops: 'direct' | 'transit' (legacy "any transit", kept when exact counts are unavailable) |
      'transit1' | 'transit2plus' (only offered when every result carries a real structured
      stopCount). */
@@ -532,6 +596,9 @@
     if (f.stops) list = list.filter(function (r) { return matchesStopsFilter(r, f.stops); });
     if (f.maxPrice) list = list.filter(function (r) { return priceValue(r) <= f.maxPrice; });
     if (f.maxDurationMin) list = list.filter(function (r) { return totalDurationMin(r) <= f.maxDurationMin; });
+    if (f.airportFrom) list = list.filter(function (r) { return matchesAirportFilter(r, f.airportDirection, 'from', f.airportFrom); });
+    if (f.airportTo) list = list.filter(function (r) { return matchesAirportFilter(r, f.airportDirection, 'to', f.airportTo); });
+    if (f.airportTransit) list = list.filter(function (r) { return matchesAirportFilter(r, f.airportDirection, 'transit', f.airportTransit); });
     if (f.baggage) list = list.filter(function (r) {
       // Every relevant leg/segment must satisfy the filter — never the max across legs:
       // outbound 23 kg + return cabin-only must NOT match "checked included" for the whole trip.
@@ -608,7 +675,7 @@
   function filteredHeading(f, results, month) {
     var names = airlineList(results).filter(function (a) { return f.airlines.indexOf(a.key) >= 0; }).map(function (a) { return a.name; });
     var times = f.outbound || f.ret || Object.keys(f.legs).length;
-    var extra = f.maxPrice || f.maxDurationMin;
+    var extra = f.maxPrice || f.maxDurationMin || f.airportFrom || f.airportTo || f.airportTransit;
     if (f.airlines.length === 1 && !f.stops && !times && !extra) return '🔍 رحلات ' + names[0] + ' من نفس البحث';
     if (!f.airlines.length && !times && f.stops && !extra) return stopsFilterLabel(f.stops).replace(/^🟢 |^🔵 /, '🔍 ') + ' من نفس البحث';
     if (!f.airlines.length && !times && !f.stops && !extra && f.baggage) return '🔍 رحلات بأمتعة: ' + baggageFilterLabel(f.baggage);
@@ -621,6 +688,9 @@
     if (f.baggage) parts.push('🧳 ' + baggageFilterLabel(f.baggage));
     if (f.maxPrice) parts.push('💰 حد أقصى ' + f.maxPrice);
     if (f.maxDurationMin) parts.push('⏱️ حد أقصى ' + duration(f.maxDurationMin));
+    if (f.airportFrom) parts.push('📍 مغادرة: ' + f.airportFrom);
+    if (f.airportTo) parts.push('🛬 وصول: ' + f.airportTo);
+    if (f.airportTransit) parts.push('🔁 ترانزيت: ' + f.airportTransit);
     return '🔍 نتايج مفلترة' + (parts.length ? ' — ' + parts.join(' | ') : '');
   }
   function duration(mins) { if (!(mins > 0)) return ''; var h = Math.floor(mins / 60), m = mins % 60; return (h ? h + 'س' : '') + (h && m ? ' ' : '') + (m ? m + 'د' : ''); }
@@ -897,6 +967,8 @@
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
     baggageDirectionOptions: baggageDirectionOptions, baggageExactOptions: baggageExactOptions, baggageFilterLabel: baggageFilterLabel, hasFilterableBaggage: hasFilterableBaggage,
     resultStopCount: resultStopCount, hasExactStopCounts: hasExactStopCounts, matchesStopsFilter: matchesStopsFilter, stopsFilterLabel: stopsFilterLabel,
+    priceRangeOptions: priceRangeOptions, hasFilterablePrice: hasFilterablePrice,
+    airportRoleOptions: airportRoleOptions, hasFilterableAirports: hasFilterableAirports, matchesAirportFilter: matchesAirportFilter,
     totalDurationMin: totalDurationMin, hasFilterableDuration: hasFilterableDuration, arriveMinutes: arriveMinutes, arriveKey: arriveKey, duration: duration,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
     flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, withoutMenuLines: withoutMenuLines, botReply: botReply, siteWording: siteWording, looksLikeMainMenu: looksLikeMainMenu,
