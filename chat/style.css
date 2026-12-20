@@ -479,9 +479,12 @@ body.embedded{padding:0;display:block;background:var(--paper)}
 .fc-head .al-logo{width:52px;height:38px;border-radius:9px}
 .fc-head .fc-airline{font-size:12px}
 .rx-option .al-logo{width:50px;height:34px;border-radius:9px}
-/* 2026-12-08 owner: sticky filter bar above the results; choices open right under it */
+/* 2026-12-20 owner: filter bar moved BELOW the result cards (was a sticky bar above them,
+   2026-12-08) — a customer scrolling past the cards should see the filter buttons waiting
+   right under the results, not miss them stuck at the top. No longer sticky. */
 .rx-anchor{height:0}
-.rx-quickbar{position:sticky;top:0;z-index:6;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px;padding:6px;border-radius:14px;background:#fff;box-shadow:0 6px 14px -8px #0b1f3a55}
+.rx-filter-label{font-size:12.5px;font-weight:800;color:var(--navy2);padding:2px 2px 0}
+.rx-quickbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px;padding:6px;border-radius:14px;background:#fff;box-shadow:0 6px 14px -8px #0b1f3a55}
 .rx-quickbar::-webkit-scrollbar{display:none}
 .rx-fchip{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:36px;border:1.5px solid var(--navy3);background:#fff;color:var(--navy2);border-radius:999px;padding:3px 11px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap}
 .rx-fchip.on{background:var(--navy2);border-color:var(--navy2);color:#fff}
@@ -495,7 +498,6 @@ body.embedded{padding:0;display:block;background:var(--paper)}
 .rx-quickbar{gap:4px;padding:5px}
 .rx-fchip{padding:3px 8px;font-size:12px;gap:3px;min-height:34px}
 .rx-fchip .rx-x{width:16px;height:16px;font-size:10px}
-.app.results-mode .rx-quickbar{top:-7px;border-radius:0 0 14px 14px}
 
 /* Flight cards keep room for the full route and baggage wording. */
 @media(max-width:359px){.results{grid-template-columns:minmax(0,1fr)}}

@@ -134,13 +134,15 @@
     var Logic = root.Logic, results = opts.results, state = opts.state;
     var month = Logic.legMonth(results[0] && results[0].legs && results[0].legs[0]);
     var trip = state.tripType;
-    // Owner 2026-12-08: filters live in a small sticky bar ABOVE the results; a choice list opens right under it.
+    // Owner 2026-12-20: filters live in a bar BELOW the result cards, with an intro line right above
+    // it, so a customer scrolling past the cards notices there are filters waiting there.
     var view = { filters: Logic.emptyFilters(), sort: 'recommended', shown: Logic.firstPage(results), panel: 'closed', airlinePage: 0, leg: 0, combined: false, back: null };
     var section = node('section', 'result-experience');
     var head = node('div', 'rx-head'), note = node('div', 'rx-note'), quick = node('div', 'rx-quickbar'), list = node('div', 'results'), more = button('rx-more', function () { view.shown += PAGE; renderList(); });
     var count = node('div', 'result-count'), menu = node('div', 'rx-menu rx-drawer'), anchor = node('div', 'rx-anchor'), foot = node('div', 'rx-foot rx-bottom');
+    var filterLabel = node('div', 'rx-filter-label', '🔍 تقدر تفلتر النتايج حسب احتياجك:'), filterAnchor = node('div', 'rx-anchor');
     menu.hidden = true;
-    [head, anchor, quick, menu, count, note, list, more, foot].forEach(function (el) { section.appendChild(el); });
+    [head, anchor, count, note, list, more, filterLabel, filterAnchor, quick, menu, foot].forEach(function (el) { section.appendChild(el); });
     count.setAttribute('role', 'status');
 
     function dirty() { return Logic.filtersActive(view.filters) || view.sort !== 'recommended'; }
@@ -167,6 +169,7 @@
       var f = view.filters, tags = [];
       if (f.airlines.length) tags.push({ text: Logic.airlineList(results).filter(function (a) { return f.airlines.indexOf(a.key) >= 0; }).map(function (a) { return a.name; }).join(' + ') });
       if (f.stops) tags.push({ text: f.stops === 'direct' ? 'مباشر' : 'ترانزيت' });
+      if (f.bagMin) tags.push({ text: '🧳 ' + f.bagMin + ' كجم+' });
       if (f.outbound) tags.push({ text: (trip === 'roundtrip' ? 'الذهاب ' : '') + Logic.bucketLabel(f.outbound, month) });
       if (f.ret) tags.push({ text: 'العودة ' + Logic.bucketLabel(f.ret, month) });
       Object.keys(f.legs).forEach(function (i) { tags.push({ text: 'الرحلة ' + (Number(i) + 1) + ' ' + Logic.bucketLabel(f.legs[i], month) }); });
@@ -183,10 +186,12 @@
         tap: function () { view.combined = false; toggle(timingPanel()); }, clear: function () { f.outbound = null; f.ret = null; f.legs = {}; } });
       if (Logic.hasMixedStops(results)) chipsDef.push({ k: 'direct', label: '🟢 مباشر', on: f.stops === 'direct',
         tap: function () { f.stops = 'direct'; changed(); }, clear: function () { f.stops = null; } });
+      if (Logic.baggageWeights(results).length > 1) chipsDef.push({ k: 'bag', label: '🧳 وزن الشنطة', on: !!f.bagMin,
+        tap: function () { toggle('bag'); }, clear: function () { f.bagMin = null; } });
       chipsDef.push({ k: 'price', label: '💰 الأرخص', on: view.sort === 'price', tap: function () { view.sort = 'price'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       chipsDef.push({ k: 'depart', label: '⏰ الأبكر', on: view.sort === 'depart', tap: function () { view.sort = 'depart'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       chipsDef.forEach(function (c) {
-        var open = view.panel !== 'closed' && ((c.k === 'airline' && view.panel === 'airline') || (c.k === 'timing' && ['timing', 'legs', 'leg', 'out', 'ret'].indexOf(view.panel) >= 0));
+        var open = view.panel !== 'closed' && ((c.k === 'airline' && view.panel === 'airline') || (c.k === 'timing' && ['timing', 'legs', 'leg', 'out', 'ret'].indexOf(view.panel) >= 0) || (c.k === 'bag' && view.panel === 'bag'));
         var b = button('rx-fchip' + (c.on ? ' on' : '') + (open ? ' open' : ''), function () { if (c.on) { c.clear(); view.back = null; changed(); } else c.tap(); });
         b.dataset.filter = c.k; b.setAttribute('aria-pressed', c.on ? 'true' : 'false');
         b.appendChild(node('span', '', c.label));
@@ -204,10 +209,10 @@
       view.shown = dirty() ? PAGE : Logic.firstPage(results); view.panel = 'closed';
       if (opts.preserveScroll) opts.preserveScroll(render); else render();
       if (opts.mood) opts.mood();
-      opts.scrollTo(anchor, false, 0);                 // the bar stays on top; refreshed results start right under it
+      opts.scrollTo(anchor, false, 0);                 // after a filter is picked, show the refreshed results from the top
     }
     function resetAll() { view.filters = Logic.emptyFilters(); view.sort = 'recommended'; view.back = null; changed(); }
-    function open(panelName) { view.panel = panelName; renderMenu(); renderQuickbar(); opts.scrollTo(anchor, false, 0); }
+    function open(panelName) { view.panel = panelName; renderMenu(); renderQuickbar(); opts.scrollTo(filterAnchor, false, 0); }
     function close() { view.panel = 'closed'; renderMenu(); renderQuickbar(); }
     function toggle(panelName) { if (view.panel === panelName) close(); else open(panelName); }
 
@@ -233,6 +238,12 @@
           items.push(['13', 'مباشر فقط', function () { f.stops = 'direct'; view.back = null; changed(); }, f.stops === 'direct' ? 'on' : '', { emoji: '🟢' }]);
           items.push(['14', 'ترانزيت فقط', function () { f.stops = 'transit'; view.back = null; changed(); }, f.stops === 'transit' ? 'on' : '', { emoji: '🔁' }]);
         }
+        if (Logic.baggageWeights(results).length > 1) items.push(['15', 'حسب وزن الشنطة', function () { open('bag'); }, f.bagMin ? 'on' : '', { emoji: '🧳' }]);
+      } else if (p === 'bag') {
+        title = '🧳 اختار وزن الشنطة:';
+        Logic.baggageWeights(results).forEach(function (w, i) {
+          items.push([String(61 + i), w.kg + ' كجم أو أكتر', function () { f.bagMin = w.kg; view.back = null; changed(); }, f.bagMin === w.kg ? 'on' : '', { emoji: '🧳', count: w.count }]);
+        });
       } else if (p === 'airline') {
         title = '✈️ اختار شركة الطيران';
         var airlines = Logic.airlineList(results), size = airlines.length > 9 ? AIRLINES_PER_PAGE : 9, start = view.airlinePage * size;

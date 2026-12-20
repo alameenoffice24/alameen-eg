@@ -406,8 +406,28 @@
     return (results || []).map(function (r, i) { return { r: r, k: typeof r.rank === 'number' ? r.rank : i, i: i }; })
       .sort(function (a, b) { return a.k - b.k || a.i - b.i; }).map(function (x) { return x.r; });
   }
-  function emptyFilters() { return { airlines: [], stops: null, outbound: null, ret: null, legs: {} }; }
-  function filtersActive(f) { return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length)); }
+  function emptyFilters() { return { airlines: [], stops: null, outbound: null, ret: null, legs: {}, bagMin: null }; }
+  function filtersActive(f) { return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length || f.bagMin)); }
+  /* Baggage is free text from the backend ("🧳 23 كجم", "🧳 7 كجم + 🧳 30 كجم = ..."), not a
+     structured field. Best-effort: the highest كجم/كيلو/kg number mentioned is taken as the
+     flight's baggage allowance for filtering. Returns null when no number is found. */
+  function baggageWeightKg(result) {
+    var text = (result && result.baggageText) || '';
+    var matches = text.match(/(\d+)\s*(?:كجم|كيلو|kg)/gi);
+    if (!matches || !matches.length) return null;
+    var nums = matches.map(function (m) { return parseInt(m, 10); }).filter(function (n) { return !isNaN(n); });
+    return nums.length ? Math.max.apply(null, nums) : null;
+  }
+  function baggageWeights(results) {
+    var seen = Object.create(null), out = [];
+    (results || []).forEach(function (r) {
+      var kg = baggageWeightKg(r);
+      if (kg == null) return;
+      if (!seen[kg]) { seen[kg] = { kg: kg, count: 0 }; out.push(seen[kg]); }
+      seen[kg].count += 1;
+    });
+    return out.sort(function (a, b) { return b.kg - a.kg; });
+  }
   function closestMatch(list, wanted, legIndex) {
     var scored = list.map(function (r) { var b = legBucket(r, legIndex); return { r: r, b: b || 'b39', d: b ? Math.abs(BUCKET_ORDER.indexOf(b) - BUCKET_ORDER.indexOf(wanted)) : 99 }; });
     if (!scored.length) return { list: [], note: null };
@@ -421,6 +441,7 @@
     if (f.airlines.length) list = list.filter(function (r) { return f.airlines.indexOf(airlineKey(r)) >= 0; });
     if (f.stops === 'direct') list = list.filter(resultIsDirect);
     else if (f.stops === 'transit') list = list.filter(function (r) { return !resultIsDirect(r); });
+    if (f.bagMin) list = list.filter(function (r) { var kg = baggageWeightKg(r); return kg != null && kg >= f.bagMin; });
     var times = [];
     if (f.outbound) times.push([0, f.outbound]);
     if (f.ret) times.push([1, f.ret]);
@@ -468,12 +489,14 @@
     var times = f.outbound || f.ret || Object.keys(f.legs).length;
     if (f.airlines.length === 1 && !f.stops && !times) return '🔍 رحلات ' + names[0] + ' من نفس البحث';
     if (!f.airlines.length && !times && f.stops) return f.stops === 'direct' ? '🔍 الرحلات المباشرة من نفس البحث' : '🔍 رحلات الترانزيت من نفس البحث';
+    if (!f.airlines.length && !times && !f.stops && f.bagMin) return '🔍 رحلات بوزن شنطة ' + f.bagMin + ' كجم أو أكتر';
     var parts = [];
     if (names.length) parts.push('✈️ ' + names.join('، '));
     if (f.stops) parts.push(f.stops === 'direct' ? '🟢 مباشر بس' : '🔵 ترانزيت بس');
     if (f.outbound) parts.push('🕘 ذهاب: ' + bucketLabel(f.outbound, month));
     if (f.ret) parts.push('🕘 عودة: ' + bucketLabel(f.ret, month));
     Object.keys(f.legs).forEach(function (i) { parts.push('🕘 رحلة ' + (Number(i) + 1) + ': ' + bucketLabel(f.legs[i], month)); });
+    if (f.bagMin) parts.push('🧳 ' + f.bagMin + ' كجم+');
     return '🔍 نتايج مفلترة' + (parts.length ? ' — ' + parts.join(' | ') : '');
   }
   function commandText(value) { return normalizeAr(String(value || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); })).replace(/\s+/g, ''); }
@@ -747,6 +770,7 @@
     priceValue: priceValue, timeValue: timeValue, resultIsDirect: resultIsDirect, resultAirlines: resultAirlines, filterSortResults: filterSortResults,
     clockMinutes: clockMinutes, BUCKET_ORDER: BUCKET_ORDER, bucketLabel: bucketLabel, bucketOf: bucketOf, legBucket: legBucket, legMonth: legMonth,
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
+    baggageWeightKg: baggageWeightKg, baggageWeights: baggageWeights,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
     flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, withoutMenuLines: withoutMenuLines, botReply: botReply, siteWording: siteWording, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
