@@ -166,7 +166,7 @@ button{font-family:inherit}
 .search-status .actions{display:flex;flex-wrap:wrap;gap:8px}
 
 /* results */
-.results{align-self:stretch;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px}
+.results{align-self:stretch;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .flight-card.sparkle{border-color:var(--gold);box-shadow:0 0 0 3px #d9a93c44,0 10px 30px #d9a93c33}
 .flight-card.sparkle::before,.flight-card.sparkle::after{content:"✦";position:absolute;color:var(--gold);font-size:18px;animation:spark 1.1s ease-out both}
 .flight-card.sparkle::before{top:-8px;inset-inline-start:14px}
