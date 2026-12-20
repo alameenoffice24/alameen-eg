@@ -347,10 +347,44 @@
     var leg = firstLeg(result), day = String(leg.departAt || leg.date || '').slice(0, 10), mins = timeValue(result);
     return day + ' ' + (mins === Infinity ? '9999' : String(10000 + mins));
   }
+  /* "أبكر وصولًا" — reads the same first-leg arrival clock already shown on the card, never a
+     second resolution of arrival time. */
+  function arriveMinutes(result) { return clockMinutes(firstLeg(result) && firstLeg(result).arrive || ''); }
+  function arriveKey(result) {
+    var leg = firstLeg(result), day = String(leg.departAt || leg.date || '').slice(0, 10), mins = arriveMinutes(result);
+    return day + ' ' + (mins === Infinity ? '9999' : String(10000 + mins));
+  }
+  /* Total journey duration — ONLY when every leg carries a real durationMin; a result missing any
+     leg's duration sorts/filters last rather than guessing a number (never invent unavailable data). */
+  function totalDurationMin(result) {
+    var legs = result && Array.isArray(result.legs) && result.legs.length ? result.legs : [result || {}];
+    var sum = 0;
+    for (var i = 0; i < legs.length; i += 1) {
+      var d = legs[i] && legs[i].durationMin;
+      if (typeof d !== 'number' || !(d > 0)) return Infinity;
+      sum += d;
+    }
+    return sum;
+  }
+  function hasFilterableDuration(results) { return (results || []).some(function (r) { return totalDurationMin(r) !== Infinity; }); }
   function resultIsDirect(result) {
     var legs = result && Array.isArray(result.legs) && result.legs.length ? result.legs : [result || {}];
     return legs.every(function (leg) { return typeof leg.isDirect === 'boolean' ? leg.isDirect : /^(مباشر|direct|0)$/i.test(String(leg.stops == null ? '' : leg.stops).trim()); });
   }
+  /* Structured stop count (2026-12-20 owner spec) — distinguishes "one transit" from "two or
+     more" ONLY where the backend gives a real per-leg stopCount; otherwise this stays null and
+     the caller falls back to the plain direct/non-direct split rather than inventing a count. */
+  function resultStopCount(result) {
+    var legs = result && Array.isArray(result.legs) && result.legs.length ? result.legs : [result || {}];
+    var total = 0;
+    for (var i = 0; i < legs.length; i += 1) {
+      var n = legs[i] && legs[i].stopCount;
+      if (typeof n !== 'number' || !(n >= 0)) return null;
+      total += n;
+    }
+    return total;
+  }
+  function hasExactStopCounts(results) { return (results || []).every(function (r) { return resultStopCount(r) !== null; }); }
   function resultAirlines(results) {
     var seen = Object.create(null), out = [];
     (results || []).forEach(function (result) {
@@ -406,8 +440,20 @@
     return (results || []).map(function (r, i) { return { r: r, k: typeof r.rank === 'number' ? r.rank : i, i: i }; })
       .sort(function (a, b) { return a.k - b.k || a.i - b.i; }).map(function (x) { return x.r; });
   }
-  function emptyFilters() { return { airlines: [], stops: null, outbound: null, ret: null, legs: {}, baggage: null, baggageDirection: 'all' }; }
-  function filtersActive(f) { return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length || f.baggage)); }
+  function emptyFilters() { return { airlines: [], stops: null, outbound: null, ret: null, legs: {}, baggage: null, baggageDirection: 'all', maxPrice: null, maxDurationMin: null }; }
+  function filtersActive(f) { return !!(f && (f.airlines.length || f.stops || f.outbound || f.ret || Object.keys(f.legs).length || f.baggage || f.maxPrice || f.maxDurationMin)); }
+  /* f.stops: 'direct' | 'transit' (legacy "any transit", kept when exact counts are unavailable) |
+     'transit1' | 'transit2plus' (only offered when every result carries a real structured
+     stopCount). */
+  function matchesStopsFilter(result, value) {
+    if (value === 'direct') return resultIsDirect(result);
+    if (value === 'transit') return !resultIsDirect(result);
+    var n = resultStopCount(result);
+    if (n === null) return false;
+    if (value === 'transit1') return n === 1;
+    if (value === 'transit2plus') return n >= 2;
+    return true;
+  }
 
   /* 2026-12-20 (owner spec) — baggage is now the STRUCTURED field the backend sanitizes from the
      canonical @alameen/baggage allowance (flight.legs[i].baggage = {checkedPresent,checkedKg,
@@ -483,8 +529,9 @@
   function applyFlightFilters(results, f) {
     var list = byRank(results);
     if (f.airlines.length) list = list.filter(function (r) { return f.airlines.indexOf(airlineKey(r)) >= 0; });
-    if (f.stops === 'direct') list = list.filter(resultIsDirect);
-    else if (f.stops === 'transit') list = list.filter(function (r) { return !resultIsDirect(r); });
+    if (f.stops) list = list.filter(function (r) { return matchesStopsFilter(r, f.stops); });
+    if (f.maxPrice) list = list.filter(function (r) { return priceValue(r) <= f.maxPrice; });
+    if (f.maxDurationMin) list = list.filter(function (r) { return totalDurationMin(r) <= f.maxDurationMin; });
     if (f.baggage) list = list.filter(function (r) {
       // Every relevant leg/segment must satisfy the filter — never the max across legs:
       // outbound 23 kg + return cabin-only must NOT match "checked included" for the whole trip.
@@ -512,6 +559,8 @@
     var list = out.list.map(function (r, i) { return { r: r, i: i }; });
     if (view.sort === 'price') list.sort(function (a, b) { return priceValue(a.r) - priceValue(b.r) || a.i - b.i; });
     else if (view.sort === 'depart') list.sort(function (a, b) { return departKey(a.r) < departKey(b.r) ? -1 : departKey(a.r) > departKey(b.r) ? 1 : a.i - b.i; });
+    else if (view.sort === 'arrive') list.sort(function (a, b) { return arriveKey(a.r) < arriveKey(b.r) ? -1 : arriveKey(a.r) > arriveKey(b.r) ? 1 : a.i - b.i; });
+    else if (view.sort === 'duration') list.sort(function (a, b) { return totalDurationMin(a.r) - totalDurationMin(b.r) || a.i - b.i; });
     return { list: list.map(function (x) { return x.r; }), note: out.note };
   }
   function firstPage(results) { var best = (results || []).filter(function (r) { return r.best; }).length; return best || Math.min(5, (results || []).length); }
@@ -550,21 +599,31 @@
     var pieces = Number(m[1]), kg = Number(m[2]);
     return pieces > 1 ? (pieces + ' × ' + kg + ' كجم') : (kg + ' كجم');
   }
+  function stopsFilterLabel(value) {
+    if (value === 'direct') return '🟢 مباشر بس';
+    if (value === 'transit1') return '🔵 ترانزيت واحد';
+    if (value === 'transit2plus') return '🔵 ترانزيت مرتين أو أكتر';
+    return '🔵 ترانزيت بس';
+  }
   function filteredHeading(f, results, month) {
     var names = airlineList(results).filter(function (a) { return f.airlines.indexOf(a.key) >= 0; }).map(function (a) { return a.name; });
     var times = f.outbound || f.ret || Object.keys(f.legs).length;
-    if (f.airlines.length === 1 && !f.stops && !times) return '🔍 رحلات ' + names[0] + ' من نفس البحث';
-    if (!f.airlines.length && !times && f.stops) return f.stops === 'direct' ? '🔍 الرحلات المباشرة من نفس البحث' : '🔍 رحلات الترانزيت من نفس البحث';
-    if (!f.airlines.length && !times && !f.stops && f.baggage) return '🔍 رحلات بأمتعة: ' + baggageFilterLabel(f.baggage);
+    var extra = f.maxPrice || f.maxDurationMin;
+    if (f.airlines.length === 1 && !f.stops && !times && !extra) return '🔍 رحلات ' + names[0] + ' من نفس البحث';
+    if (!f.airlines.length && !times && f.stops && !extra) return stopsFilterLabel(f.stops).replace(/^🟢 |^🔵 /, '🔍 ') + ' من نفس البحث';
+    if (!f.airlines.length && !times && !f.stops && !extra && f.baggage) return '🔍 رحلات بأمتعة: ' + baggageFilterLabel(f.baggage);
     var parts = [];
     if (names.length) parts.push('✈️ ' + names.join('، '));
-    if (f.stops) parts.push(f.stops === 'direct' ? '🟢 مباشر بس' : '🔵 ترانزيت بس');
+    if (f.stops) parts.push(stopsFilterLabel(f.stops));
     if (f.outbound) parts.push('🕘 ذهاب: ' + bucketLabel(f.outbound, month));
     if (f.ret) parts.push('🕘 عودة: ' + bucketLabel(f.ret, month));
     Object.keys(f.legs).forEach(function (i) { parts.push('🕘 رحلة ' + (Number(i) + 1) + ': ' + bucketLabel(f.legs[i], month)); });
     if (f.baggage) parts.push('🧳 ' + baggageFilterLabel(f.baggage));
+    if (f.maxPrice) parts.push('💰 حد أقصى ' + f.maxPrice);
+    if (f.maxDurationMin) parts.push('⏱️ حد أقصى ' + duration(f.maxDurationMin));
     return '🔍 نتايج مفلترة' + (parts.length ? ' — ' + parts.join(' | ') : '');
   }
+  function duration(mins) { if (!(mins > 0)) return ''; var h = Math.floor(mins / 60), m = mins % 60; return (h ? h + 'س' : '') + (h && m ? ' ' : '') + (m ? m + 'د' : ''); }
   function commandText(value) { return normalizeAr(String(value || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); })).replace(/\s+/g, ''); }
   /* WhatsApp bold is presentation, not copy. Only complete pairs are removed. */
   function stripWhatsAppBold(text) {
@@ -837,6 +896,8 @@
     clockMinutes: clockMinutes, BUCKET_ORDER: BUCKET_ORDER, bucketLabel: bucketLabel, bucketOf: bucketOf, legBucket: legBucket, legMonth: legMonth,
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
     baggageDirectionOptions: baggageDirectionOptions, baggageExactOptions: baggageExactOptions, baggageFilterLabel: baggageFilterLabel, hasFilterableBaggage: hasFilterableBaggage,
+    resultStopCount: resultStopCount, hasExactStopCounts: hasExactStopCounts, matchesStopsFilter: matchesStopsFilter, stopsFilterLabel: stopsFilterLabel,
+    totalDurationMin: totalDurationMin, hasFilterableDuration: hasFilterableDuration, arriveMinutes: arriveMinutes, arriveKey: arriveKey, duration: duration,
     viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
     flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, withoutMenuLines: withoutMenuLines, botReply: botReply, siteWording: siteWording, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,

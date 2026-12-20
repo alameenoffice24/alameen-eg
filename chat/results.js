@@ -168,13 +168,15 @@
     function activeTags() {
       var f = view.filters, tags = [];
       if (f.airlines.length) tags.push({ text: Logic.airlineList(results).filter(function (a) { return f.airlines.indexOf(a.key) >= 0; }).map(function (a) { return a.name; }).join(' + ') });
-      if (f.stops) tags.push({ text: f.stops === 'direct' ? 'مباشر' : 'ترانزيت' });
+      if (f.stops) tags.push({ text: Logic.stopsFilterLabel(f.stops).replace(/^🟢 |^🔵 /, '') });
       if (f.baggage) tags.push({ text: '🧳 ' + Logic.baggageFilterLabel(f.baggage) });
       if (f.outbound) tags.push({ text: (trip === 'roundtrip' ? 'الذهاب ' : '') + Logic.bucketLabel(f.outbound, month) });
       if (f.ret) tags.push({ text: 'العودة ' + Logic.bucketLabel(f.ret, month) });
       Object.keys(f.legs).forEach(function (i) { tags.push({ text: 'الرحلة ' + (Number(i) + 1) + ' ' + Logic.bucketLabel(f.legs[i], month) }); });
       if (view.sort === 'price') tags.push({ text: 'الأرخص الأول' });
-      if (view.sort === 'depart') tags.push({ text: 'الأبكر الأول' });
+      if (view.sort === 'depart') tags.push({ text: 'الأبكر إقلاعًا' });
+      if (view.sort === 'arrive') tags.push({ text: 'الأبكر وصولًا' });
+      if (view.sort === 'duration') tags.push({ text: 'الأقصر مدة' });
       return tags;
     }
     function renderQuickbar() {
@@ -184,14 +186,16 @@
         tap: function () { view.airlinePage = 0; toggle('airline'); }, clear: function () { f.airlines = []; } });
       chipsDef.push({ k: 'timing', label: '🕒 التوقيت', on: timingActive(),
         tap: function () { view.combined = false; toggle(timingPanel()); }, clear: function () { f.outbound = null; f.ret = null; f.legs = {}; } });
-      if (Logic.hasMixedStops(results)) chipsDef.push({ k: 'direct', label: '🟢 مباشر', on: f.stops === 'direct',
-        tap: function () { f.stops = 'direct'; changed(); }, clear: function () { f.stops = null; } });
+      if (Logic.hasMixedStops(results)) chipsDef.push({ k: 'stops', label: '🟢 مباشر/ترانزيت', on: !!f.stops,
+        tap: function () { toggle('stops'); }, clear: function () { f.stops = null; } });
       if (Logic.hasFilterableBaggage(results)) chipsDef.push({ k: 'bag', label: '🧳 الأمتعة', on: !!f.baggage,
         tap: function () { toggle('bag'); }, clear: function () { f.baggage = null; f.baggageDirection = 'all'; } });
       chipsDef.push({ k: 'price', label: '💰 الأرخص', on: view.sort === 'price', tap: function () { view.sort = 'price'; changed(); }, clear: function () { view.sort = 'recommended'; } });
-      chipsDef.push({ k: 'depart', label: '⏰ الأبكر', on: view.sort === 'depart', tap: function () { view.sort = 'depart'; changed(); }, clear: function () { view.sort = 'recommended'; } });
+      chipsDef.push({ k: 'depart', label: '⏰ الأبكر إقلاعًا', on: view.sort === 'depart', tap: function () { view.sort = 'depart'; changed(); }, clear: function () { view.sort = 'recommended'; } });
+      chipsDef.push({ k: 'arrive', label: '🛬 الأبكر وصولًا', on: view.sort === 'arrive', tap: function () { view.sort = 'arrive'; changed(); }, clear: function () { view.sort = 'recommended'; } });
+      if (Logic.hasFilterableDuration(results)) chipsDef.push({ k: 'duration', label: '⏱️ الأقصر مدة', on: view.sort === 'duration', tap: function () { view.sort = 'duration'; changed(); }, clear: function () { view.sort = 'recommended'; } });
       chipsDef.forEach(function (c) {
-        var open = view.panel !== 'closed' && ((c.k === 'airline' && view.panel === 'airline') || (c.k === 'timing' && ['timing', 'legs', 'leg', 'out', 'ret'].indexOf(view.panel) >= 0) || (c.k === 'bag' && view.panel === 'bag'));
+        var open = view.panel !== 'closed' && ((c.k === 'airline' && view.panel === 'airline') || (c.k === 'timing' && ['timing', 'legs', 'leg', 'out', 'ret'].indexOf(view.panel) >= 0) || (c.k === 'bag' && view.panel === 'bag') || (c.k === 'stops' && view.panel === 'stops'));
         var b = button('rx-fchip' + (c.on ? ' on' : '') + (open ? ' open' : ''), function () { if (c.on) { c.clear(); view.back = null; changed(); } else c.tap(); });
         b.dataset.filter = c.k; b.setAttribute('aria-pressed', c.on ? 'true' : 'false');
         b.appendChild(node('span', '', c.label));
@@ -234,11 +238,18 @@
         title = 'تقدر تشوف أكتر من اختيار من نفس النتائج:';
         if (Logic.airlineList(results).length > 1) items.push(['11', 'حسب شركة الطيران', function () { view.airlinePage = 0; open('airline'); }, f.airlines.length ? 'on' : '', { emoji: '✈️' }]);
         items.push(['12', 'حسب التوقيت', function () { view.combined = false; open(trip === 'roundtrip' ? 'timing' : trip === 'multicity' ? 'legs' : 'out'); }, f.outbound || f.ret || Object.keys(f.legs).length ? 'on' : '', { emoji: '🕒' }]);
-        if (Logic.hasMixedStops(results)) {
-          items.push(['13', 'مباشر فقط', function () { f.stops = 'direct'; view.back = null; changed(); }, f.stops === 'direct' ? 'on' : '', { emoji: '🟢' }]);
-          items.push(['14', 'ترانزيت فقط', function () { f.stops = 'transit'; view.back = null; changed(); }, f.stops === 'transit' ? 'on' : '', { emoji: '🔁' }]);
-        }
+        if (Logic.hasMixedStops(results)) items.push(['13', 'مباشر / ترانزيت', function () { open('stops'); }, f.stops ? 'on' : '', { emoji: '🟢' }]);
         if (Logic.hasFilterableBaggage(results)) items.push(['15', 'حسب الأمتعة', function () { open('bag'); }, f.baggage ? 'on' : '', { emoji: '🧳' }]);
+      } else if (p === 'stops') {
+        title = '🟢 اختار نوع الرحلة:';
+        items.push(['60', 'كل الرحلات', function () { f.stops = null; view.back = null; changed(); }, f.stops ? '' : 'on', { emoji: '🔵' }]);
+        items.push(['61', 'مباشر فقط', function () { f.stops = 'direct'; view.back = null; changed(); }, f.stops === 'direct' ? 'on' : '', { emoji: '🟢' }]);
+        if (Logic.hasExactStopCounts(results)) {
+          items.push(['62', 'ترانزيت واحد', function () { f.stops = 'transit1'; view.back = null; changed(); }, f.stops === 'transit1' ? 'on' : '', { emoji: '🔁' }]);
+          items.push(['63', 'ترانزيت مرتين أو أكتر', function () { f.stops = 'transit2plus'; view.back = null; changed(); }, f.stops === 'transit2plus' ? 'on' : '', { emoji: '🔁' }]);
+        } else {
+          items.push(['62', 'ترانزيت فقط', function () { f.stops = 'transit'; view.back = null; changed(); }, f.stops === 'transit' ? 'on' : '', { emoji: '🔁' }]);
+        }
       } else if (p === 'bag') {
         title = '🧳 اختار نوع الأمتعة:';
         var dirOpts = Logic.baggageDirectionOptions(results);
