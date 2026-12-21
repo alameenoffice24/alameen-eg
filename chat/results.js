@@ -291,8 +291,10 @@
           });
         }
         items.push(['60', 'كل الأمتعة', function () { f.baggage = null; view.back = null; changed(); }, f.baggage ? '' : 'on', { emoji: '🧳' }]);
-        items.push(['61', 'تشمل حقيبة شحن — أي وزن', function () { f.baggage = 'has'; view.back = null; changed(); }, f.baggage === 'has' ? 'on' : '', { emoji: '🧳' }]);
-        items.push(['62', 'كابينة فقط', function () { f.baggage = 'cabin'; view.back = null; changed(); }, f.baggage === 'cabin' ? 'on' : '', { emoji: '🎒' }]);
+        var hasCount = Logic.baggageBroadOptionCount(results, f.baggageDirection, 'has');
+        if (hasCount > 0) items.push(['61', 'تشمل حقيبة شحن — أي وزن', function () { f.baggage = 'has'; view.back = null; changed(); }, f.baggage === 'has' ? 'on' : '', { emoji: '🧳', count: hasCount }]);
+        var cabinCount = Logic.baggageBroadOptionCount(results, f.baggageDirection, 'cabin');
+        if (cabinCount > 0) items.push(['62', 'كابينة فقط', function () { f.baggage = 'cabin'; view.back = null; changed(); }, f.baggage === 'cabin' ? 'on' : '', { emoji: '🎒', count: cabinCount }]);
         Logic.baggageExactOptions(results, f.baggageDirection).forEach(function (o, i) {
           items.push([String(70 + i), o.label, function () { f.baggage = o.id; view.back = null; changed(); }, f.baggage === o.id ? 'on' : '', { emoji: '🧳', count: o.count }]);
         });

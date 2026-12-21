@@ -564,18 +564,26 @@
   /* Exact allowances actually present (for the chosen direction) across the CURRENT result set —
      generated fresh every render, never a hardcoded list. Counted once per result even when
      direction==='all' spans several legs that happen to match the same id. */
+  // Owner report 2026-12-21: an option must only be offered if picking it will actually keep at
+  // least one result — so a result counts toward an id here ONLY when every leg in the chosen
+  // direction shares that SAME id, exactly the condition applyFlightFilters enforces below. A
+  // result with mixed legs (e.g. outbound 23kg, return cabin-only) contributes to no exact id
+  // under 'all', since no single weight choice would satisfy "every relevant leg".
   function baggageExactOptions(results, direction) {
     var counts = Object.create(null), order = [];
     (results || []).forEach(function (r) {
-      var ids = Object.create(null);
-      legsForBaggageDirection(r, direction).forEach(function (leg) {
+      var legs = legsForBaggageDirection(r, direction);
+      if (!legs.length) return;
+      var id = null, agree = true;
+      legs.forEach(function (leg) {
         var b = leg && leg.baggage;
-        if (b && b.checkedPresent === true && b.checkedKg != null && b.checkedPieces != null) ids[baggageOptionId(b.checkedPieces, b.checkedKg)] = true;
+        if (!b || b.checkedPresent !== true || b.checkedKg == null || b.checkedPieces == null) { agree = false; return; }
+        var legId = baggageOptionId(b.checkedPieces, b.checkedKg);
+        if (id === null) id = legId; else if (id !== legId) agree = false;
       });
-      Object.keys(ids).forEach(function (id) {
-        if (!(id in counts)) { counts[id] = 0; order.push(id); }
-        counts[id] += 1;
-      });
+      if (!agree || id === null) return;
+      if (!(id in counts)) { counts[id] = 0; order.push(id); }
+      counts[id] += 1;
     });
     return order.sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); }).map(function (id) {
       var m = BAGGAGE_EXACT_RE.exec(id), pieces = Number(m[1]), kg = Number(m[2]);
@@ -650,6 +658,17 @@
     var total = (results || []).length;
     var count = total <= firstPage(results) ? 'دي كل النتايج المتاحة — ' + flightCount(total) + '.' : 'عرضنا لك أفضل الاختيارات المتاحة حاليًا.';
     return { title: title, lines: lines, count: count };
+  }
+  // Same "will this option actually leave a result" guard as baggageExactOptions, for the two
+  // broad options ('has' = some checked bag included, 'cabin' = cabin-only) — owner report
+  // 2026-12-21: never offer a choice that is guaranteed to filter down to zero.
+  function baggageBroadOptionCount(results, direction, id) {
+    var n = 0;
+    (results || []).forEach(function (r) {
+      var legs = legsForBaggageDirection(r, direction);
+      if (legs.length && legs.every(function (leg) { return matchesBaggageOption(id, leg); })) n += 1;
+    });
+    return n;
   }
   /* Whether baggage filtering is worth offering at all for this result set — at least one leg
      somewhere has a resolved (non-unknown) checked allowance. */
@@ -965,7 +984,7 @@
     priceValue: priceValue, timeValue: timeValue, resultIsDirect: resultIsDirect, resultAirlines: resultAirlines, filterSortResults: filterSortResults,
     clockMinutes: clockMinutes, BUCKET_ORDER: BUCKET_ORDER, bucketLabel: bucketLabel, bucketOf: bucketOf, legBucket: legBucket, legMonth: legMonth,
     airlineKey: airlineKey, airlineList: airlineList, emptyFilters: emptyFilters, filtersActive: filtersActive, applyFlightFilters: applyFlightFilters,
-    baggageDirectionOptions: baggageDirectionOptions, baggageExactOptions: baggageExactOptions, baggageFilterLabel: baggageFilterLabel, hasFilterableBaggage: hasFilterableBaggage,
+    baggageDirectionOptions: baggageDirectionOptions, baggageExactOptions: baggageExactOptions, baggageBroadOptionCount: baggageBroadOptionCount, baggageFilterLabel: baggageFilterLabel, hasFilterableBaggage: hasFilterableBaggage,
     resultStopCount: resultStopCount, hasExactStopCounts: hasExactStopCounts, matchesStopsFilter: matchesStopsFilter, stopsFilterLabel: stopsFilterLabel,
     priceRangeOptions: priceRangeOptions, hasFilterablePrice: hasFilterablePrice,
     airportRoleOptions: airportRoleOptions, hasFilterableAirports: hasFilterableAirports, matchesAirportFilter: matchesAirportFilter,
