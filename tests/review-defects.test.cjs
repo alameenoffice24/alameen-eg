@@ -20,7 +20,7 @@ function harness() {
     assistantResume: { step: 'date', state: { service: 'flight', date: 'old' } }, resumeToken: 0,
     state: { service: 'flight', date: 'old' }, currentStep: 'date', staffMode: 'bot', staffAgent: '',
     activeResults: null, summaryCard: null, handoffActive: false, conversationEpoch: 0,
-    staffConversationTimer: 0, staffHandoffTimer: 0, botTimer: 0, nudgeTimer: 0, elapsedTimer: 0,
+    staffConversationTimer: 0, staffHandoffTimer: 0, botTimer: 0, nudgeTimer: 0, statusTimer: 0,
     activeCalendarClose: null, searchToken: 0, transport: { send: () => new Promise(() => {}) },
     withTyping: promise => promise, sessionStorage: { removeItem() {} },
     app: element(), headerName: element(), headerStatus: element(), avatar: element(), composer: element(),

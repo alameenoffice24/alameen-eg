@@ -33,7 +33,7 @@
   var lastBotAt = 0;
   var nudgeShown = false;
   var searchToken = 0;
-  var elapsedTimer = 0;
+  var statusTimer = 0;
   var slowShown = false;
   var SLOW_PROMPT_MS = 60000;                 // «keep waiting or talk to staff» only after the usual search time has passed
   var query = new URLSearchParams(location.search);
@@ -953,7 +953,8 @@
     currentStep = 'search';
     avatar.dataset.mood = 'think';
     Events.track('search_start', { service: 'flight' });
-    addBot(COPY.say('searching', searchVars()));
+    // Owner spec 2026-12-21: no separate chat bubble, no repeated initial acknowledgment —
+    // the single waiting panel below carries the start message and the trip facts.
     var request = Logic.buildRequest(state);
     var token = ++searchToken;
     withTyping(transport.startSearch(request)).then(function (started) {
@@ -962,8 +963,8 @@
       var status = makeSearchStatus();
       log.appendChild(status.wrap);
       scrollLog();
-      clearInterval(elapsedTimer);
-      elapsedTimer = setInterval(function () { updateElapsed(status, Date.now() - startedAt); }, 250);
+      clearInterval(statusTimer);
+      statusTimer = setInterval(function () { tickStatus(status, Date.now() - startedAt); }, 2000);
       poll(started.id, status, token);
     }).catch(function (error) {
       if (token !== searchToken) return;
@@ -992,32 +993,39 @@
       names.appendChild(row);
     });
     route.appendChild(names); wrap.appendChild(route);
-    var line = node('div', 'status-line', COPY.fmt(COPY.raw.searchLines[0], searchVars()));
-    line.setAttribute('aria-live', 'off');
+    // Trip facts (date/passengers/cabin) shown once here, never duplicated elsewhere during waiting.
+    var vars = searchVars();
+    wrap.appendChild(node('div', 'search-facts', [vars.when, vars.pax, vars.cabin].filter(Boolean).join(' · ')));
+    // Indeterminate horizontal loading track — never a fabricated percentage or stage.
+    var track = node('div', 'search-track'); track.setAttribute('aria-hidden', 'true');
+    track.appendChild(node('div', 'search-track-fill'));
+    track.appendChild(node('div', 'search-track-plane', '✈'));
+    wrap.appendChild(track);
+    var line = node('div', 'status-line', COPY.raw.searchStatusStart);
+    line.setAttribute('aria-live', 'polite');
     wrap.appendChild(line);
-    wrap.appendChild(node('div', 'search-eta', COPY.raw.searchEta));
-    var elapsed = node('div', 'elapsed', '0 ثانية');
-    wrap.appendChild(elapsed);
-    return { wrap: wrap, elapsed: elapsed, line: line, lineIdx: 0 };
+    return { wrap: wrap, line: line, track: track, shownIdx: 0, continuing: false };
   }
 
-  function updateElapsed(status, elapsedMs) {
-    if (status.line) {
-      var idx = Math.floor(elapsedMs / 4500) % COPY.raw.searchLines.length;
-      if (status.lineIdx !== idx) {
-        status.lineIdx = idx;
-        status.line.classList.remove('swap'); void status.line.offsetWidth; status.line.classList.add('swap');
-        status.line.textContent = COPY.fmt(COPY.raw.searchLines[idx], searchVars());
-      }
+  // Each line in COPY.raw.searchStatusLines is shown exactly once, the first time real elapsed
+  // time crosses its threshold — never a repeating carousel, never replayed after a background tab.
+  function tickStatus(status, elapsedMs) {
+    var lines = COPY.raw.searchStatusLines;
+    var idx = status.shownIdx;
+    while (idx < lines.length && elapsedMs >= lines[idx].at) idx += 1;
+    if (idx !== status.shownIdx && status.line && !status.continuing) {
+      status.shownIdx = idx;
+      var text = lines[idx - 1].t;
+      status.line.classList.remove('swap'); void status.line.offsetWidth; status.line.classList.add('swap');
+      status.line.textContent = text;
     }
-    status.elapsed.textContent = Math.floor(elapsedMs / 1000).toLocaleString('ar-EG-u-nu-latn') + ' ثانية';
   }
 
   function poll(id, status, token) {
     if (!searchPending || token !== searchToken) return;
     transport.pollSearch(id).then(function (result) {
       if (!searchPending || token !== searchToken) return;
-      updateElapsed(status, result.elapsedMs);
+      tickStatus(status, result.elapsedMs);
       if (result.state === 'pending') {
         if (result.elapsedMs >= SLOW_PROMPT_MS && !slowShown) showSlowActions(status);
         setTimeout(function () { poll(id, status, token); }, 1000);
@@ -1035,17 +1043,22 @@
   function showSlowActions(status) {
     slowShown = true;
     Events.track('search_slow', { seconds: SLOW_PROMPT_MS / 1000 });
-    status.wrap.appendChild(node('div', 'status-line', COPY.raw.searchStillGoing));
+    status.line.classList.remove('swap'); void status.line.offsetWidth; status.line.classList.add('swap');
+    status.line.textContent = COPY.raw.searchStillGoing;
     var actions = node('div', 'actions');
-    actions.appendChild(makeButton(COPY.raw.waitMore, 'btn-primary', function () { actions.remove(); resetSilence(); }));
-    actions.appendChild(makeButton('👤 كلّم فريقنا', 'btn-primary', openHandoff));
+    actions.appendChild(makeButton(COPY.raw.waitMore, 'btn-primary', function () {
+      actions.remove(); resetSilence(); status.continuing = true;
+      status.line.classList.remove('swap'); void status.line.offsetWidth; status.line.classList.add('swap');
+      status.line.textContent = COPY.raw.searchContinuing;
+    }));
+    actions.appendChild(makeButton('💬 تواصل مع فريقنا', 'btn-primary', openHandoff));
     status.wrap.appendChild(actions);
     scrollLog();
   }
 
   function finishSearch(status, results, partial) {
     searchPending = false;
-    clearInterval(elapsedTimer);
+    clearInterval(statusTimer);
     avatar.dataset.mood = 'idle';
     status.wrap.remove();
     currentStep = 'results';
@@ -1061,7 +1074,7 @@
 
   function failSearch(status) {
     searchPending = false;
-    clearInterval(elapsedTimer);
+    clearInterval(statusTimer);
     avatar.dataset.mood = 'sorry';
     if (status && status.wrap) status.wrap.remove();
     showSearchError();
@@ -1094,12 +1107,19 @@
     if (activeResults) { if (resultsResizeObserver) resultsResizeObserver.unobserve(activeResults.el); activeResults.retire(); activeResults = null; }
     app.classList.remove('results-mode', 'results-browsing'); resultsScrollLocked = false; lockedResultsTop = 0;
   }
+  function markSelectedCard(card) {
+    if (!card) return;
+    card.classList.add('selected');
+    var btn = card.querySelector('.pick');
+    if (btn) btn.textContent = '✓ الرحلة المختارة';
+  }
   function pickFlight(flight, card) {
     var label = flight.airline + ' · ' + flight.flightNo;
     var buttons = document.querySelectorAll('.flight-card .pick');
     if (staffMode !== 'bot') {
       Events.track('pick', { id: flight.id });
       Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
+      markSelectedCard(card);
       sendToStaff('اخترت الرحلة: ' + label + ' · ' + flight.priceText);
       return;
     }
@@ -1107,6 +1127,7 @@
     Events.track('pick', { id: flight.id });
     Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
     if (card) { card.classList.add('sparkle'); setTimeout(function () { card.classList.remove('sparkle'); }, 1200); }
+    markSelectedCard(card);
     addMe('اخترت: ' + label + ' ✓');
     showChosenFlight(flight);
     currentStep = 'handoff';
@@ -1165,7 +1186,7 @@
       addBot(COPY.raw.menuWithStaff).classList.add('menu-staff-note');
       return;
     }
-    searchPending = false; searchToken += 1; clearInterval(elapsedTimer);
+    searchPending = false; searchToken += 1; clearInterval(statusTimer);
     Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); });
     clearAirportPicker(); retireResults(); dropLineOptions(); returnToSummary = false; state = freshState(); clearAnswers();
     var last = log.lastElementChild;               // tapped again with the list already last: replace it, do not stack copies
@@ -1307,7 +1328,7 @@
     var group = chips([{ label: COPY.raw.retryLabel, emoji: '🔄', value: 'retry' }, { label: 'كلّم فريقنا', emoji: '👤', value: 'handoff' }], function (o) { group.remove(); if (o.value === 'retry') botSay(value, null); else openHandoff(); });
     log.appendChild(group); scrollLog();
   }
-  function enterAssistant() { if (currentStep !== 'bot') { clearAssistantResume(); assistantResume = currentStep === 'greeting' ? null : { step: currentStep, state: JSON.parse(JSON.stringify(state)) }; retireResults(); clearAnswers(); searchPending = false; searchToken += 1; clearInterval(elapsedTimer); clearAirportPicker(); Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); }); } state.service = 'bot'; currentStep = 'bot'; }
+  function enterAssistant() { if (currentStep !== 'bot') { clearAssistantResume(); assistantResume = currentStep === 'greeting' ? null : { step: currentStep, state: JSON.parse(JSON.stringify(state)) }; retireResults(); clearAnswers(); searchPending = false; searchToken += 1; clearInterval(statusTimer); clearAirportPicker(); Array.prototype.forEach.call(log.querySelectorAll('.search-status'), function (el) { el.remove(); }); } state.service = 'bot'; currentStep = 'bot'; }
   function sendAssistant(value) {
     return withTyping(deliver(value)).then(function (data) {
       if (data.reply) showAssistantText(String(data.reply));
@@ -1474,7 +1495,7 @@
     clearAssistantResume();
     conversationEpoch += 1;
     clearTimeout(staffConversationTimer); clearTimeout(staffHandoffTimer); clearTimeout(botTimer); clearTimeout(nudgeTimer);
-    clearInterval(elapsedTimer);
+    clearInterval(statusTimer);
     if (activeCalendarClose) activeCalendarClose(false);
     searchPending = false; searchToken += 1; nudgeShown = false; returnToSummary = false;
     clearAirportPicker(); retireResults();

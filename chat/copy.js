@@ -26,16 +26,18 @@
       { t: 'حاضر، بشوف لك الرحلات المتاحة من {from} لـ{to} {when}', e: '🔎' }
     ],
     searchStatusLabel: 'بدور على الرحلات',
-    // Status lines rotate by REAL elapsed time; they DESCRIBE the request being searched, they never report a stage as done.
-    searchLines: [
-      'تمام، بجيبلك أحسن رحلات من {from} لـ{to} {when}',
-      'بجمعلك أحسن المواعيد والأسعار في ثواني',
-      'بظبطلك البحث على طلبك: {pax} · {cabin}'
+    // Status lines are shown ONCE EACH by REAL elapsed time (owner spec 2026-12-21) — a calm
+    // single-panel sequence, never a repeating carousel, never a specific-time promise.
+    searchStatusStart: 'بندوّر لك على الرحلات المتاحة ✈️',
+    searchStatusLines: [
+      { at: 12000, t: 'البحث مستمر عشان تقدر تقارن بين الاختيارات المختلفة' },
+      { at: 25000, t: '💡 بعد ظهور النتائج تقدر تختار شركة الطيران والوزن والميعاد المناسب ليك' },
+      { at: 45000, t: 'البحث واخد وقت أطول شوية، شكرًا لصبرك 🤍' }
     ],
     menuWithStaff: 'إنت دلوقتي بتتكلم مع فريق المكتب، اكتب لفريقنا الخدمة اللي محتاجها هنا',
-    searchEta: 'ثواني وأجيبلك أحسن الاختيارات ⏱️',
-    searchStillGoing: 'لسه بجمعلك العروض عشان أجيبلك الأحسن، ثواني كمان. تقدر تستنى أو تكلم فريقنا',
-    waitMore: 'كمّل استنى', 
+    searchStillGoing: 'لسه بندوّر لك على الرحلات المتاحة، تقدر تستنى النتائج أو تتواصل مع فريقنا في أي وقت.',
+    searchContinuing: 'البحث مستمر، وهنعرض لك النتائج أول ما تجهز.',
+    waitMore: '⏳ كمّل البحث',
     results: [
       { t: 'طلعلي {count} على طلبك: {from}{direct}، بص عليهم', e: '👇' },
       { t: 'ظهرلي {count} على طلبك{direct}، دول قدامك', e: '👀' },
