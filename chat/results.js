@@ -369,7 +369,10 @@
       return hit ? hit[2] : null;
     }
     render();
-    return { el: section, initial: quick, command: command, retire: function () { menu.hidden = true; quick.hidden = true; foot.hidden = true; } };
+    // Owner report 2026-12-21: scroll to the TOP of results when the search finishes, not to the
+    // filter quickbar — that bar now sits below the cards (moved there 2026-12-20) and `initial`
+    // was never updated to match, so the page opened scrolled past the first cards.
+    return { el: section, initial: anchor, command: command, retire: function () { menu.hidden = true; quick.hidden = true; foot.hidden = true; } };
   }
 
   root.ResultsView = { create: create, card: card, logoCode: logoCode };
