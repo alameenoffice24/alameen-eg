@@ -1778,6 +1778,23 @@
     if (staffMode !== 'bot') sendToStaff(text);
     else handleFreeText(text);
   });
+  // 2026-12-22 microphone: the recording becomes text on the server; the text then follows the typed-text path unchanged.
+  if (window.ChatVoice) window.ChatVoice.init({
+    composer: composer, apiBase: (window.CHAT_CONFIG && window.CHAT_CONFIG.apiBase) || '', visitorId: function () { return transport.visitorId; },
+    busy: function () { return false; },
+    onNotice: function (text) { addBot({ text: text, emoji: '🎤' }); },
+    onText: function (text, confirm) {
+      var go = function (t) { if (staffMode !== 'bot') sendToStaff(t); else handleFreeText(t); };
+      if (!confirm || staffMode !== 'bot') { go(text); return; }
+      addMe(text);
+      addBot({ text: confirm.text, emoji: '🎤' });
+      var fixed = confirm.options && confirm.options[0] ? text.split(confirm.token).join(confirm.options[0]) : text;
+      var g = chips([{ label: 'أيوه، ' + (confirm.options[0] || ''), value: 'y' }, { label: 'مدينة تانية', value: 'n' }], function (o) {
+        if (o.value === 'y') go(fixed); else { addBot({ text: 'تمام، اكتبلي اسم المدينة أو المطار اللي تقصده 🙏', emoji: '✍️' }); composer.querySelector('input').focus(); }
+      });
+      log.appendChild(g); scrollLog();
+    }
+  });
   handoffButton.addEventListener('click', openHandoff);
   newChatButton.addEventListener('click', function () {
     if (!window.confirm('تبدأ محادثة جديدة؟ المحادثة الحالية هتفضل محفوظة لفريق المكتب.')) return;
