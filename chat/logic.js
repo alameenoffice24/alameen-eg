@@ -202,6 +202,12 @@
     return { flightNo: pick.flightNo, text: text };
   }
 
+  /* «قطر» is also a country: it means the train only between two Haramain cities (live 12-24: opened the flight steps). */
+  function asksTrain(text) {
+    if (!/(^|\s)(ال)?قطر(?=\s|$)/.test(text) || /طيران|طياره|مطار|الدوحه/.test(text)) return false;
+    return [/مكه/, /مدينه/, /جده/, /رابغ|عبد ?الله/].filter(function (city) { return city.test(text); }).length >= 2;
+  }
+
   function parseFreeText(value, now) {
     var text = normalizeAr(value);
     var out = { service: null, from: null, to: null, tripType: null, date: null, adults: null, children: null, infants: null, cabin: null, recognized: [] };
@@ -210,7 +216,7 @@
     if (/خدمه عملاء|\u0645\u0648\u0638\u0641|كلمني|كلم/.test(text)) set('service', 'handoff');
     else if (/عمره/.test(text)) set('service', 'umrah');
     else if (/تاشيره|فيزا/.test(text)) set('service', 'visa');
-    else if (/قطار|حرمين/.test(text)) set('service', 'haramain');
+    else if (/قطار|حرمين/.test(text) || asksTrain(text)) set('service', 'haramain');
     else if (/طيران|تذكره|رحله/.test(text)) set('service', 'flight');
 
     if (/ذهاب وعوده|رايح جاي/.test(text)) set('tripType', 'roundtrip');

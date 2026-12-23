@@ -32,3 +32,10 @@ test('typed text at a picker step: short city text stays on the step, questions 
   assert.equal(Logic.stepTypedHint('pax', 'القاهرة'), null);
   assert.equal(Logic.stepTypedHint('greeting', 'جدة'), null);
 });
+
+test('«قطر» between two Haramain cities is the train, otherwise the country', () => {
+  const service = (text) => Logic.parseFreeText(text, new Date(2026, 11, 24)).service;
+  for (const t of ['عايز قطر من مكة للمدينة يوم 2 يناير لفردين ذهاب بس', 'القطر من جدة لمكة', 'قطار الحرمين']) assert.equal(service(t), 'haramain', t);
+  for (const t of ['عايز اروح قطر من جدة', 'عايز اسافر قطر', 'طيران قطر من جدة للمدينة']) assert.notEqual(service(t), 'haramain', t);
+  assert.equal(service('تأشيرة قطر'), 'visa');
+});
