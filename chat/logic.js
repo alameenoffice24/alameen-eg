@@ -171,6 +171,21 @@
     return m ? Number(m[1]) : null;
   }
 
+  /* Live 12-23: «10 فبراير والعودة 17 فبراير لفردين» was dropped and the customer re-asked from the start. */
+  var MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'ابريل', 'مايو', 'يونيو', 'يوليو', 'اغسطس', 'سبتمبر', 'اكتوبر', 'نوفمبر', 'ديسمبر'];
+  function explicitDates(text, now) {
+    var t = text.replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); });
+    var re = new RegExp('(^|\\s)(\\d{1,2})\\s*(' + MONTHS_AR.join('|') + ')(?=\\s|$|[،,.])', 'g'), out = [], m;
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    while ((m = re.exec(t))) {
+      var day = Number(m[2]), month = MONTHS_AR.indexOf(m[3]), year = today.getFullYear();
+      if (new Date(year, month, day) < today) year += 1;
+      var d = new Date(year, month, day);
+      if (d.getMonth() === month) out.push(year + '-' + ('0' + (month + 1)).slice(-2) + '-' + ('0' + day).slice(-2));
+    }
+    return out;
+  }
+
   function parseFreeText(value, now) {
     var text = normalizeAr(value);
     var out = { service: null, from: null, to: null, tripType: null, date: null, adults: null, children: null, infants: null, cabin: null, recognized: [] };
@@ -185,7 +200,7 @@
     if (/ذهاب وعوده|رايح جاي/.test(text)) set('tripType', 'roundtrip');
     else if (/ذهاب بس|اتجاه واحد/.test(text)) set('tripType', 'oneway');
 
-    var hits = airportHits(text);
+    var hits = airportHits(text.replace(/(^|\s)لل(?=\S)/g, '$1الي ال')); // «للرياض» = «الى الرياض»
     if (hits.length >= 2) { set('from', hits[0].code); set('to', hits[1].code); }
     else if (hits.length === 1) {
       var before = text.slice(Math.max(0, hits[0].pos - 5), hits[0].pos);
@@ -198,7 +213,13 @@
       if (text.indexOf(dateLabels[i]) >= 0) { set('date', relativeDate(dateLabels[i], now)); break; }
     }
 
-    var count = parseCount(text);
+    var days = explicitDates(text, now || new Date());
+    if (days.length) {
+      set('date', days[0]);
+      if (days.length === 2 && days[1] >= days[0] && out.tripType !== 'oneway') { set('dateBack', days[1]); set('tripType', 'roundtrip'); }
+    }
+
+    var count = parseCount(text.replace(/(^|\s)ل(?=(?:فردين|فرد)(?=\s|$))/g, '$1'));
     if (count != null && /اشخاص|افراد|مسافر|فرد|اتنين|اثنين|تلاته|ثلاثه|(?:^|\s)[1-9](?=\s|$)/.test(text)) set('adults', count);
     if (/رجال اعمال|بيزنس/.test(text)) set('cabin', 'business');
     else if (/اقتصادي|سياحيه/.test(text)) set('cabin', 'economy');
