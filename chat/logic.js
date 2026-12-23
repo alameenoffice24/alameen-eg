@@ -229,6 +229,12 @@
       if (text.indexOf(dateLabels[i]) >= 0) { set('date', relativeDate(dateLabels[i], now)); break; }
     }
 
+    var after = /بعد\s+(يومين|تلات|تلاته|اربع|اربعه|خمس|خمسه|\d{1,2})(?:\s+(?:ايام|يوم))?(?=\s|$)/.exec(text);
+    if (after && (after[1] === 'يومين' || /ايام|يوم/.test(after[0]))) {
+      var n = { 'يومين': 2, 'تلات': 3, 'تلاته': 3, 'اربع': 4, 'اربعه': 4, 'خمس': 5, 'خمسه': 5 }[after[1]] || Number(after[1]);
+      var base = now || new Date(), when = new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
+      set('date', when.getFullYear() + '-' + ('0' + (when.getMonth() + 1)).slice(-2) + '-' + ('0' + when.getDate()).slice(-2));
+    }
     var days = explicitDates(text, now || new Date());
     if (days.length) {
       set('date', days[0]);

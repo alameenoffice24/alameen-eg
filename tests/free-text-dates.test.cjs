@@ -14,3 +14,9 @@ test('one date stays one date, past day of this year rolls over, impossible day 
   assert.equal(Logic.parseFreeText('يوم 1 ديسمبر', now).date, '2027-12-01');
   assert.equal(Logic.parseFreeText('يوم 31 فبراير', now).date, null);
 });
+
+test('relative «بعد تلات ايام» is a date', () => {
+  assert.equal(Logic.parseFreeText('من القصيم للقاهرة بعد تلات أيام', now).date, '2026-12-26');
+  assert.equal(Logic.parseFreeText('بعد يومين', now).date, '2026-12-25');
+  assert.equal(Logic.parseFreeText('بعد 3 ساعات', now).date, null);
+});

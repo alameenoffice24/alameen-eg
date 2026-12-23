@@ -563,7 +563,7 @@
         Events.track('step_done', { step: 'tripType' }); resetSilence(); showMultiAirport(0, 'from', true); return;
       }
       state.legs = [];
-      completeStep('tripType', 'from');
+      completeStep('tripType', state.from && state.to ? nextMissing() : 'from'); // never re-ask what the sentence already said (live 12-23)
     }, { key: 'tripType', label: 'نوع الرحلة', value: state.tripType }));
     Array.prototype.forEach.call(group.querySelectorAll('.chip'), function (card) {
       var label = node('span', 'trip-label', card.textContent);
