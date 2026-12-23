@@ -1637,6 +1637,7 @@
     addMe(text);
     var typed = Logic.commandText(text);
     if (activeResults && currentStep === 'results') { var run = activeResults.command(text); if (run) { run(); return; } }
+    if (activeResults && currentStep === 'results' && Logic.asksBest(text)) { var best = activeResults.best(); if (best) { addBot(best.text); return; } }
     if (typed === '#') { openHandoff(); return; }
     if (typed === '00') { clearAssistantResume(); if (currentStep === 'bot') deliver('00').catch(function () {}); retireResults(); dropLineOptions(); state = freshState(); clearAnswers(); showGreeting(false); return; }
     if ((options && options.forceAssistant) || /[?؟]/.test(text)) { dropLineOptions(); botSay(text, null); return; }

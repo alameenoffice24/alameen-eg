@@ -186,6 +186,22 @@
     return out;
   }
 
+  /* «أنهي واحدة أحسن؟» over the cards on screen: live 12-23 the assistant could not see them and asked the customer to send them. */
+  function asksBest(value) { return /(انهي|انهو|ايه|مين)[^؟?]{0,20}(احسن|افضل|انسب)|^(طب |طيب )?(ترشح|ارشح|رشح)|لو مكاني/.test(normalizeAr(value)); }
+  function bestPick(list) {
+    var cheap = function (rows) { return rows.filter(function (r) { return priceValue(r) > 0; }).sort(function (a, b) { return priceValue(a) - priceValue(b); })[0] || null; };
+    var cheapest = cheap(list || []); if (!cheapest) return null;
+    var f = emptyFilters(); f.baggage = 'has';
+    var bagged = applyFlightFilters(list, f).list, direct = bagged.filter(resultIsDirect);
+    var anyBag = cheap(bagged), dir = cheap(direct);
+    var pick = dir && priceValue(dir) <= priceValue(anyBag) * 1.1 ? dir : anyBag || cheapest;
+    var name = function (r) { return String(r.airline || '').replace(/\s*\([A-Za-z][^()]*\)\s*$/, '').trim() + ' (' + r.flightNo + ')'; };
+    var why = !anyBag ? 'أرخص اختيار ظاهر، ومفيش فيهم شنطة شحن مؤكدة' : pick === dir ? 'مباشرة ومعاها شنطة شحن' : 'أرخص اختيار معاه شنطة شحن';
+    var text = 'أنا أرشّح ' + name(pick) + ' بـ ' + pick.priceText + ' — ' + why + '.';
+    if (cheapest !== pick && priceValue(cheapest) < priceValue(pick)) text += ' أرخص سعر في القايمة ' + cheapest.priceText + ' ' + name(cheapest) + (bagged.indexOf(cheapest) < 0 ? '، بس من غير شنطة شحن مؤكدة.' : '، بس فيها ترانزيت.');
+    return { flightNo: pick.flightNo, text: text };
+  }
+
   function parseFreeText(value, now) {
     var text = normalizeAr(value);
     var out = { service: null, from: null, to: null, tripType: null, date: null, adults: null, children: null, infants: null, cabin: null, recognized: [] };
@@ -1010,7 +1026,7 @@
     priceRangeOptions: priceRangeOptions, hasFilterablePrice: hasFilterablePrice,
     airportRoleOptions: airportRoleOptions, hasFilterableAirports: hasFilterableAirports, matchesAirportFilter: matchesAirportFilter,
     totalDurationMin: totalDurationMin, hasFilterableDuration: hasFilterableDuration, arriveMinutes: arriveMinutes, arriveKey: arriveKey, duration: duration,
-    viewResults: viewResults, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
+    viewResults: viewResults, asksBest: asksBest, bestPick: bestPick, firstPage: firstPage, hasMixedStops: hasMixedStops, resultsHeading: resultsHeading, filteredHeading: filteredHeading,
     flightCount: flightCount, commandText: commandText, stripWhatsAppBold: stripWhatsAppBold, parseResultsText: parseResultsText, parseMenu: parseMenu, withoutMenuLines: withoutMenuLines, botReply: botReply, siteWording: siteWording, looksLikeMainMenu: looksLikeMainMenu,
     isTinyText: isTinyText, editIntent: editIntent, cairoToday: cairoToday, addDaysISO: addDaysISO, addMonthsClamped: addMonthsClamped,
     daysInMonth: daysInMonth, saturdayWeekIndex: saturdayWeekIndex, clampCalendarMonth: clampCalendarMonth, calendarMonthGrid: calendarMonthGrid,
