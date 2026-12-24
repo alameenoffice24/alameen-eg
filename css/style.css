@@ -1083,9 +1083,13 @@ html.nour-lock,html.nour-lock body{overflow:hidden}
 .svc-related a:hover { background: var(--gold-400); color: #0f2c4d; }
 .svc-disclaimer { margin: 2rem auto 0; text-align: center; max-width: 640px; }
 
-/* Contact section: all office accounts */
-.follow-title { color: var(--on-dark); font-size: 1rem; margin-bottom: .8rem; }
-.follow-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-bottom: 1.8rem; }
-.follow-list a { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.9rem; padding: .4rem; border-radius: 12px; color: #fff; background: rgba(255,255,255,.1); font-weight: 600; font-size: .92rem; transition: background .2s; }
+/* Contact section: ways to message the office, then accounts to follow; each shown once */
+.contact-sub { color: var(--on-dark); font-size: 1.1rem; margin-bottom: .9rem; }
+.section-contact .channel-list { margin-bottom: 1rem; }
+.channel-btn.phone .ic, .channel-btn.email .ic { background: rgba(212, 161, 42, .16); border: 1px solid rgba(226, 181, 76, .24); color: var(--gold-400); }
+.contact-hours { color: var(--on-dark-muted); font-size: .92rem; margin-bottom: 1.8rem; }
+.contact-hours i { color: var(--gold-400); margin-left: .4rem; }
+.follow-list { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; }
+.follow-list a { flex: 0 0 calc((100% - 1.8rem) / 4); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35rem; min-height: 4.4rem; padding: .5rem .2rem; border-radius: 12px; color: #fff; background: rgba(255,255,255,.1); font-weight: 600; font-size: .85rem; transition: background .2s; }
+.follow-list a i { font-size: 1.25rem; }
 .follow-list a:hover, .follow-list a:focus-visible { background: var(--gold-400); color: #0f2c4d; }
-@media (max-width: 480px) { .follow-list { grid-template-columns: repeat(2, 1fr); } }
