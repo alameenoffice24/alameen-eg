@@ -1082,3 +1082,10 @@ html.nour-lock,html.nour-lock body{overflow:hidden}
 .svc-related a { display: inline-block; padding: .55rem 1rem; border-radius: 999px; background: rgba(255,255,255,.07); color: var(--on-dark); font-size: .92rem; }
 .svc-related a:hover { background: var(--gold-400); color: #0f2c4d; }
 .svc-disclaimer { margin: 2rem auto 0; text-align: center; max-width: 640px; }
+
+/* Contact section: all office accounts */
+.follow-title { color: var(--on-dark); font-size: 1rem; margin-bottom: .8rem; }
+.follow-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-bottom: 1.8rem; }
+.follow-list a { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.9rem; padding: .4rem; border-radius: 12px; color: #fff; background: rgba(255,255,255,.1); font-weight: 600; font-size: .92rem; transition: background .2s; }
+.follow-list a:hover, .follow-list a:focus-visible { background: var(--gold-400); color: #0f2c4d; }
+@media (max-width: 480px) { .follow-list { grid-template-columns: repeat(2, 1fr); } }
