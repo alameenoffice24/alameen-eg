@@ -1281,6 +1281,32 @@
   function readConversation() {
     return transport.getConversation().then(function (c) { return Array.isArray(c) ? { messages: c, staffMode: null } : c; });
   }
+  /* «شافها» for the office: every office message whose bubble really came on the screen, while the chat was open and the page in front. */
+  var drawnItems = [], watcher = null;
+  function noteSeen() {
+    if (!shownToVisitor || document.hidden) return;
+    drawnItems.forEach(function (d) { if (d.onScreen && d.el.isConnected) d.seen = true; });
+  }
+  function rememberDrawn(item) {
+    if (!item || !item.id || item.direction === 'inbound' || !window.IntersectionObserver) return;
+    var bubbles = log.querySelectorAll('.msg.bot, .msg.staff'), el = bubbles[bubbles.length - 1];
+    if (!el) return;
+    if (!watcher) {
+      watcher = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          var part = e.intersectionRect.height, on = e.isIntersecting && part > 0 && part >= Math.min(40, e.boundingClientRect.height / 2);
+          drawnItems.forEach(function (d) { if (d.el === e.target) d.onScreen = on; });
+        });
+        noteSeen();
+      }, { threshold: [0, 0.05, 0.1, 0.25, 0.5, 0.75, 1] });
+      document.addEventListener('visibilitychange', noteSeen);
+    }
+    drawnItems.push({ id: String(item.id), el: el, onScreen: false, seen: false, told: false });
+    if (drawnItems.length > 60) watcher.unobserve(drawnItems.shift().el);
+    watcher.observe(el);
+  }
+  transport.seenIds = function () { return drawnItems.filter(function (d) { return d.seen && !d.told; }).slice(0, 10).map(function (d) { return d.id; }); };
+  transport.seenTold = function (ids) { drawnItems.forEach(function (d) { if (ids.indexOf(d.id) >= 0) d.told = true; }); };
   function markSeen(items) { (items || []).forEach(function (item) { var key = conversationKey(item); botSeen[key] = true; staffSeen[key] = true; }); }
   function ensureBaseline() {
     if (!botBaseline) botBaseline = readConversation().then(function (c) { markSeen(c.messages); return (c.messages || []).length; }).catch(function () { botBaseline = null; return 1; });   // unknown = returning, the safe direction
@@ -1299,10 +1325,11 @@
     return readConversation().then(function (c) {
       var fresh = (c.messages || []).filter(function (item) { var key = conversationKey(item); if (botSeen[key]) return false; botSeen[key] = true; return item.text && item.direction !== 'inbound' && String(item.sender_type || '').toLowerCase() !== 'customer'; });
       fresh.forEach(function (item) {
-        if (botEchoes[item.text]) { botEchoes[item.text] -= 1; staffSeen[conversationKey(item)] = true; return; }
+        if (botEchoes[item.text]) { botEchoes[item.text] -= 1; staffSeen[conversationKey(item)] = true; rememberDrawn(item); return; }
         staffSeen[conversationKey(item)] = true;
         if (/^(staff|admin)$/.test(String(item.sender_type || '').toLowerCase())) { stopWaiting(); addStaff(String(item.text), 'فريق مكتب الأمين'); notifyHidden(); }
         else showAssistantText(String(item.text));
+        rememberDrawn(item);
       });
       if (c.staffMode === true) enterStaffFromAssistant(c);
       return fresh;
@@ -1500,7 +1527,7 @@
     searchPending = false; searchToken += 1; nudgeShown = false; returnToSummary = false;
     clearAirportPicker(); retireResults();
     activeHandoffId = ''; handoffActive = false; staffLastActivityAt = 0; staffAgent = '';
-    staffSeen = Object.create(null); staffLocalEchoes = Object.create(null);
+    staffSeen = Object.create(null); staffLocalEchoes = Object.create(null); drawnItems = [];
     botSeen = Object.create(null); botEchoes = Object.create(null); botBaseline = null; botQueue = Promise.resolve();
     state = freshState(); currentStep = 'greeting'; summaryCard = null;
     log.textContent = ''; staffStatusLine = null;
@@ -1528,8 +1555,8 @@
         var pending = staffLocalEchoes[item.text] || 0;
         if (pending) { staffLocalEchoes[item.text] = pending - 1; return; }
         addMe(String(item.text));
-      } else if (sender === 'system' && item.source === 'staff_handoff') { if (!botTextShown(String(item.text))) addBot({ text: String(item.text) });
-      } else if (sender === 'staff' || sender === 'admin') { stopWaiting(); addStaff(String(item.text), staffAgent || 'فريق مكتب الأمين'); }
+      } else if (sender === 'system' && item.source === 'staff_handoff') { if (!botTextShown(String(item.text))) addBot({ text: String(item.text) }); rememberDrawn(item);
+      } else if (sender === 'staff' || sender === 'admin') { stopWaiting(); addStaff(String(item.text), staffAgent || 'فريق مكتب الأمين'); rememberDrawn(item); }
     });
     if (changed && staffMode !== 'bot') storeHandoff();
   }
@@ -1851,7 +1878,7 @@
   });
   window.addEventListener('message', function (event) {
     if (!embedded || event.source !== window.parent || event.origin !== location.origin || !event.data) return;
-    if (event.data.type === 'alameen-chat-visibility') shownToVisitor = event.data.visible === true;
+    if (event.data.type === 'alameen-chat-visibility') { shownToVisitor = event.data.visible === true; noteSeen(); }
     if (event.data.type === 'alameen-chat-open') ready.then(function () { openFromSite(event.data.token, String(event.data.match || '')); });
   });
   tellSite('alameen-chat-ready');

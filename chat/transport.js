@@ -263,8 +263,9 @@
     return root.fetch(this.base + '/api/public/website-chat/menu').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { return d && d.ok ? String(d.menu || '') : ''; });
   };
   RealHandoffTransport.prototype.getConversation = function () {
-    return root.fetch(this.base + '/api/public/website-chat/conversation?visitor_id=' + encodeURIComponent(this.visitorId))
-      .then(function (response) { if (!response.ok) throw new Error('HTTP_' + response.status); return response.json(); })
+    var self = this, seen = typeof this.seenIds === 'function' ? this.seenIds() : [];      // office messages that came on the visitor's screen since the last call
+    return root.fetch(this.base + '/api/public/website-chat/conversation?visitor_id=' + encodeURIComponent(this.visitorId) + (seen.length ? '&seen=' + encodeURIComponent(seen.join(',')) : ''))
+      .then(function (response) { if (!response.ok) throw new Error('HTTP_' + response.status); if (seen.length) self.seenTold(seen); return response.json(); })
       .then(function (data) { return { messages: Array.isArray(data.messages) ? data.messages : [], staffMode: typeof data.staff_mode === 'boolean' ? data.staff_mode : null, lastActivityAt: data.last_activity_at || data.updated_at || 0 }; });
   };
   RealHandoffTransport.prototype.handoff = RealHandoffTransport.prototype.requestHandoff;
