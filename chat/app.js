@@ -1238,6 +1238,7 @@
   function showAssistantText(text) {
     text = Logic.stripWhatsAppBold(text);
     if (Logic.looksLikeMainMenu(text)) { state = freshState(); clearAnswers(); showGreeting(false); return; }
+    var resultFilters = log.querySelectorAll('.line-options.result-filters')[0];
     dropLineOptions();
     Array.prototype.forEach.call(log.querySelectorAll('.assistant-return'), function (el) { el.remove(); });
     var parsed = Logic.parseResultsText(text);
@@ -1252,8 +1253,10 @@
     appendAssistantBubble(reply.lines);
     lastBotAt = Date.now(); happy();
     var rows = reply.rows;
+    // Live 12-28: our recommendation comes right after the cards and took their filter buttons away.
+    if (!rows.length && !parsed && resultFilters) log.appendChild(resultFilters);
     if (rows.length) {
-      var box = node('div', 'line-options');
+      var box = node('div', 'line-options' + (parsed ? ' result-filters' : ''));
       rows.forEach(function (row) {
         var label = row.keyword ? row.label : row.num + '- ' + row.label;
         var chip = makeChip({ label: label, emoji: '👌', value: row.num }, function () { box.remove(); botSay(row.num, label); });
