@@ -228,6 +228,11 @@
     return [/مكه/, /مدينه/, /جده/, /رابغ|عبد ?الله/].filter(function (city) { return city.test(text); }).length >= 2;
   }
 
+  /* Owner 12-28: one brain for every channel. The form only reads plain trip data; a sentence that also carries bags,
+     family, a worry or a request is answered by the assistant. */
+  var MORE_THAN_TRIP = /شنط|حقيب|حقائب|كيلو|وزن|قلق|خايف|مريض|تعبان|حامل|كرسي|لوحد|في السن|(?:^|\s)(?:و|ل|ب)?(?:ابويا|ابوي|والدي|والدتي|امي|جدي|جدتي|اهلي|مراتي|جوزي|ابني|بنتي|اولادي|اخويا|اختي)(?=\s|$|[،,.!])|ارخص|مباشر|ترانزيت|فندق|تاشير|فيز|عمره|ممكن|ينفع|محتاج (?!تذكر|تذاكر|طيران|رحل|احجز|حجز)/;
+  function needsAssistant(value) { return MORE_THAN_TRIP.test(normalizeAr(value)); }
+
   function parseFreeText(value, now, step) {
     var text = normalizeAr(value);
     var out = { service: null, from: null, to: null, tripType: null, date: null, adults: null, children: null, infants: null, cabin: null, recognized: [] };
@@ -1047,7 +1052,7 @@
   }
 
   return {
-    normalizeAr: normalizeAr, relativeDate: relativeDate, parseFreeText: parseFreeText, typedTextRoute: typedTextRoute, stepTypedHint: stepTypedHint,
+    normalizeAr: normalizeAr, relativeDate: relativeDate, needsAssistant: needsAssistant, parseFreeText: parseFreeText, typedTextRoute: typedTextRoute, stepTypedHint: stepTypedHint,
     validatePax: validatePax, stepPax: stepPax, buildRequest: buildRequest,
     summaryRows: summaryRows, buildHandoffPayload: buildHandoffPayload, countPhrase: countPhrase, paxPhrase: paxPhrase, allDirect: allDirect,
     priceValue: priceValue, timeValue: timeValue, resultIsDirect: resultIsDirect, resultAirlines: resultAirlines, filterSortResults: filterSortResults,

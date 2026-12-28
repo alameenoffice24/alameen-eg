@@ -1674,6 +1674,7 @@
       if (row && typed === '1') { state = freshState(); state.service = 'flight'; showStep('tripType'); return; }
       if (row) { enterAssistant(); botQueue = botQueue.then(function () { return ensureBaseline().then(function () { return sendAssistant(typed); }); }).catch(function () { assistantFailed(typed); }); return; }
     }
+    if (currentStep === 'greeting' && Logic.needsAssistant(text)) { dropLineOptions(); botSay(text, null); return; }
     var parsed = Logic.parseFreeText(text, new Date(), currentStep);
     var recognized = parsed.recognized.length > 0;
     var route = Logic.typedTextRoute({ recognized: recognized, tiny: Logic.isTinyText(text), step: currentStep, staff: false });   // staff-mode text never reaches here (composer routes it to sendToStaff)
