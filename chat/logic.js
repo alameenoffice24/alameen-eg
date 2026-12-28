@@ -157,18 +157,38 @@
     return hits.sort(function (a, b) { return a.pos - b.pos || b.length - a.length; });
   }
 
-  function parseCount(text) {
-    var edge = '(?:^|\\s)', end = '(?=\\s|$)';
-    var wordCounts = [
-      [new RegExp(edge + '(?:تلاته|ثلاثه|3)' + end), 3], [new RegExp(edge + '(?:فردين|اتنين|اثنين|2)' + end), 2],
-      [new RegExp(edge + '(?:فرد|واحد|1)' + end), 1], [new RegExp(edge + '(?:اربعه|4)' + end), 4], [new RegExp(edge + '(?:خمسه|5)' + end), 5],
-      [new RegExp(edge + '(?:سته|6)' + end), 6], [new RegExp(edge + '(?:سبعه|7)' + end), 7], [new RegExp(edge + '(?:تمانيه|ثمانيه|8)' + end), 8], [new RegExp(edge + '(?:تسعه|9)' + end), 9]
-    ];
-    for (var i = 0; i < wordCounts.length; i += 1) {
-      if (wordCounts[i][0].test(text)) return wordCounts[i][1];
+  /* Live 12-28: «فرد واحد ومعايا 3 شنط» became 3 passengers. Only words that name people give a count; a bare number
+     is a count only when the page has just asked for it (step «pax»). Bags, kilos, dates, hours and ages never are. */
+  var COUNT_WORDS = { 'واحد': 1, 'اتنين': 2, 'اثنين': 2, 'تلات': 3, 'تلاته': 3, 'ثلاث': 3, 'ثلاثه': 3, 'اربع': 4, 'اربعه': 4, 'خمس': 5, 'خمسه': 5, 'ست': 6, 'سته': 6, 'سبع': 7, 'سبعه': 7, 'تمن': 8, 'تمان': 8, 'تمانيه': 8, 'ثمانيه': 8, 'تسع': 9, 'تسعه': 9 };
+  var COUNT_NUM = '(\\d{1,2}|' + Object.keys(COUNT_WORDS).sort(function (a, b) { return b.length - a.length; }).join('|') + ')';
+  var COUNT_START = '(?:^|[\\s،,.])(?:و|ل)?', COUNT_END = '(?![\\u0621-\\u064A0-9])';
+  var COUNT_THINGS = '(?:شنط|حقيب|حقائب|حقايب|قطع|كيلو|كجم|يوم|ايام|ليل|ليالي|اسبوع|اسابيع|شهر|شهور|سن|عام|ساع|يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر)';
+  function countValue(word) { var n = COUNT_WORDS[word] || Number(word); return n >= 1 && n <= 9 ? n : null; }
+  function countOf(text, units) { var m = new RegExp(COUNT_START + COUNT_NUM + '\\s*(?:' + units + ')' + COUNT_END).exec(text); return m ? countValue(m[1]) : null; }
+  function saysWord(text, words) { return new RegExp(COUNT_START + '(?:' + words + ')' + COUNT_END).test(text); }
+  function parsePax(raw, asked) {
+    var text = String(raw || ''), out = { adults: null, children: null, infants: null };
+    if (asked) {
+      var bare = new RegExp('^\\s*' + COUNT_NUM + '(?:\\s*بس)?\\s*$').exec(text);
+      if (bare) { out.adults = countValue(bare[1]); return out; }
     }
-    var m = text.match(/(?:^|\s)([1-9])\s*(?:اشخاص|افراد|مسافر)/);
-    return m ? Number(m[1]) : null;
+    // «طفل 5 سنين» / «طفل 10 شهور»: the number is the age, the child is one.
+    out.children = countOf(text, 'اطفال|طفل');
+    if (out.children == null) out.children = saysWord(text, 'طفلين') ? 2 : saysWord(text, 'طفل') ? 1 : null;
+    out.infants = countOf(text, 'رضع|رضيع');
+    if (out.infants == null) out.infants = saysWord(text, 'رضيعين') ? 2 : saysWord(text, 'رضيع') ? 1 : null;
+    out.adults = countOf(text, 'بالغين|بالغ|كبار');
+    if (out.adults == null) {
+      var total = countOf(text, 'اشخاص|افراد|انفار|مسافرين|مسافر|فرد|شخص|نفر|تذاكر|تذكره');
+      if (total == null) {
+        var m = new RegExp('(?:^|\\s)و?(?:احنا|عددنا|هنكون|المسافرين|مسافرين|العدد)\\s*' + COUNT_NUM + COUNT_END + '(?!\\s*' + COUNT_THINGS + ')').exec(text);
+        total = m ? countValue(m[1]) : saysWord(text, 'فردين|شخصين|نفرين|بالغين') ? 2 : saysWord(text, 'فرد|شخص|بالغ') ? 1 : null;
+      }
+      // «4 افراد منهم طفل»: the total includes the children it names.
+      if (total != null && /منهم|فيهم/.test(text)) total = Math.max(1, total - (out.children || 0) - (out.infants || 0));
+      out.adults = total;
+    }
+    return out;
   }
 
   /* Live 12-23: «10 فبراير والعودة 17 فبراير لفردين» was dropped and the customer re-asked from the start. */
@@ -208,7 +228,7 @@
     return [/مكه/, /مدينه/, /جده/, /رابغ|عبد ?الله/].filter(function (city) { return city.test(text); }).length >= 2;
   }
 
-  function parseFreeText(value, now) {
+  function parseFreeText(value, now, step) {
     var text = normalizeAr(value);
     var out = { service: null, from: null, to: null, tripType: null, date: null, adults: null, children: null, infants: null, cabin: null, recognized: [] };
     function set(key, val) { if (val != null) { out[key] = val; if (out.recognized.indexOf(key) < 0) out.recognized.push(key); } }
@@ -247,8 +267,8 @@
       if (days.length === 2 && days[1] >= days[0] && out.tripType !== 'oneway') { set('dateBack', days[1]); set('tripType', 'roundtrip'); }
     }
 
-    var count = parseCount(text.replace(/(^|\s)ل(?=(?:فردين|فرد)(?=\s|$))/g, '$1'));
-    if (count != null && /اشخاص|افراد|مسافر|فرد|اتنين|اثنين|تلاته|ثلاثه|(?:^|\s)[1-9](?=\s|$)/.test(text)) set('adults', count);
+    var pax = parsePax(text, step === 'pax');
+    set('adults', pax.adults); set('children', pax.children); set('infants', pax.infants);
     if (/رجال اعمال|بيزنس/.test(text)) set('cabin', 'business');
     else if (/اقتصادي|سياحيه/.test(text)) set('cabin', 'economy');
     return out;
