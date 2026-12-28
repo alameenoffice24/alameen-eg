@@ -217,7 +217,7 @@
     var pick = dir && priceValue(dir) <= priceValue(anyBag) * 1.1 ? dir : anyBag || cheapest;
     var name = function (r) { return String(r.airline || '').replace(/\s*\([A-Za-z][^()]*\)\s*$/, '').trim() + ' (' + r.flightNo + ')'; };
     var why = !anyBag ? 'أرخص اختيار ظاهر، ومفيش فيهم شنطة شحن مؤكدة' : pick === dir ? 'مباشرة ومعاها شنطة شحن' : 'أرخص اختيار معاه شنطة شحن';
-    var text = 'أنا أرشّح ' + name(pick) + ' بـ ' + pick.priceText + ' — ' + why + '.';
+    var text = 'إحنا نرشّح ' + name(pick) + ' بـ ' + pick.priceText + ' — ' + why + '.';
     if (cheapest !== pick && priceValue(cheapest) < priceValue(pick)) text += ' أرخص سعر في القايمة ' + cheapest.priceText + ' ' + name(cheapest) + (bagged.indexOf(cheapest) < 0 ? '، بس من غير شنطة شحن مؤكدة.' : '، بس فيها ترانزيت.');
     return { flightNo: pick.flightNo, text: text };
   }

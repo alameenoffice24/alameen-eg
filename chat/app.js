@@ -645,7 +645,7 @@
           var more = found.filter(function (airport) { return have.indexOf(airport.code) < 0 && airport.code !== opposite; })
             .map(function (airport) { return { code: airport.code, ar: airport.ar, country: airport.country, remote: true }; });
           var all = local.concat(more); lookupEmpty = !all.length;
-          drawSuggestions(all, all.length ? '' : 'ملقيتش مطار بالاسم ده، جرّب اسم المدينة أو كود المطار');
+          drawSuggestions(all, all.length ? '' : 'مالقيناش مطار بالاسم ده، جرّب اسم المدينة أو كود المطار');
         }).catch(function () {
           if (seq !== lookupSeq || !list.isConnected || local.length) return;
           drawSuggestions(local, 'البحث عن المطارات مش متاح دلوقتي، جرّب تاني بعد لحظة');
@@ -1500,7 +1500,7 @@
     if (mode !== 'bot') clearAssistantResume();
     staffMode = mode; staffAgent = mode === 'bot' ? '' : (agent || staffAgent);
     app.dataset.staffMode = mode;
-    if (mode === 'bot') { headerName.textContent = 'نور'; headerStatus.textContent = 'جاهزة أساعدك'; avatar.dataset.mood = 'idle'; }
+    if (mode === 'bot') { headerName.textContent = 'نور'; headerStatus.textContent = 'جاهزين نساعدك'; avatar.dataset.mood = 'idle'; }
     else { headerName.textContent = 'فريق مكتب الأمين'; headerStatus.textContent = mode === 'joined' ? ((staffAgent || 'فريقنا') + ' معاك') : 'جاري توصيلك بفريقنا'; avatar.dataset.mood = mode === 'joined' ? 'happy' : 'think'; }
     syncStaffControls(mode);
     if (mode === 'bot') stopWaiting();

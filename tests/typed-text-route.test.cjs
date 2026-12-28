@@ -9,7 +9,7 @@ test('greetAsk is one fixed line with its emoji inside the text', () => {
   const window = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../chat/copy.js'), 'utf8'), { window });
   assert.equal(window.COPY.raw.greetAsk.length, 1);
-  assert.equal(window.COPY.raw.greetAsk[0].t, 'اختار الخدمة اللي محتاجها من القايمة 👇 ولو عندك سؤال أو مش لاقي اللي عايزه، اكتبلي هنا وأنا أساعدك');
+  assert.equal(window.COPY.raw.greetAsk[0].t, 'اختار الخدمة اللي محتاجها من القايمة 👇 ولو عندك سؤال أو مش لاقي اللي عايزه، اكتبلنا هنا وإحنا نساعدك');
   assert.equal(window.COPY.raw.greetAsk[0].e, '');
 });
 
